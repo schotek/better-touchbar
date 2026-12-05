@@ -10,6 +10,16 @@ MediaLayerDefault = false
 # leaving only the text/logo
 ShowButtonOutlines = true
 
+# Colors, as "#rrggbb" or "#rgb". All three are optional.
+# ButtonColor is the background of a button, ButtonActiveColor the one
+# of a button being touched. TextColor is used for text and, when it is set,
+# for the icons as well (they are drawn as a single-color shape).
+# ButtonColor = "#333333"
+# ButtonActiveColor = "#666666"
+# TextColor = "#ffffff"
+# A single button can have its own background with the Color key,
+# for example { Text = "F1", Action = "F1", Color = "#803030" }.
+# On a Graph or a Slider, Color is the color of the graph or of the slider.
 # Set this to true to slowly shift the entire screen contents.
 # In theory this helps with screen longevity, but macos does not bother doing it
 # Disabling ShowButtonOutlines will make this effect less noticeable to the eye
@@ -137,6 +147,14 @@ PrimaryLayerKeys = [
     # { Graph = "memory", Stretch = 2 }
     # Draws a usage history graph (one sample every 2 s, last 2 minutes)
     # with the current percentage on top. Accepted values: cpu, memory.
+    # Example of a Slider (Better Touchbar addition):
+    # { Slider = "volume", Stretch = 3 }
+    # { Slider = "brightness", Stretch = 3 }
+    # Slide a finger along it to change the volume or the display brightness,
+    # or tap its left or right half for one step. It sends the ordinary
+    # volume and brightness keys, one press per 12 px of finger travel.
+    # Both show the current level; the volume one needs the tiny-dfr-volume
+    # user service running in the session (systemctl --user enable --now tiny-dfr-volume).
     # Example of a Spacer:
     # { Stretch = 3 }
     # Stretch functions the same way as it does for normal buttons.

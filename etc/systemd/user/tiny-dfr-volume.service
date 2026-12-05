@@ -1,0 +1,11 @@
+[Unit]
+Description=Volume level for the Touch Bar's volume slider
+After=pipewire-pulse.service wireplumber.service
+
+[Service]
+ExecStart=/usr/bin/tiny-dfr-volume
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

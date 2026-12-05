@@ -1,0 +1,23 @@
+#!/bin/sh
+# Publishes the volume of the default audio output for the Touch Bar's volume
+# slider. The Touch Bar daemon is a system service and cannot see the audio of
+# a user's session, so this runs in the session (tiny-dfr-volume.service).
+out=/run/tiny-dfr/volume
+
+publish() {
+    # "Volume: 0.50" or "Volume: 0.50 [MUTED]"
+    level=$(LC_ALL=C wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) || return
+    # shellcheck disable=SC2086
+    set -- $level
+    [ -n "$2" ] || return
+    printf '%s%s\n' "$2" "${3:+ muted}" > "$out.$$" && mv -f "$out.$$" "$out"
+}
+
+[ -d /run/tiny-dfr ] || { echo "/run/tiny-dfr is missing, is tmpfiles.d/tiny-dfr.conf installed?" >&2; exit 1; }
+publish
+# "Event 'change' on sink #53"
+LC_ALL=C pactl subscribe | while read -r _ _ _ what _; do
+    case $what in
+        sink | server) publish ;;
+    esac
+done
