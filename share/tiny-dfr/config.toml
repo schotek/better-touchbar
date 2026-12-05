@@ -132,6 +132,11 @@ PrimaryLayerKeys = [
     # Get the value reported by the SMC in /sys/class/power_supply.
     # Button will turn green if battery is charging, and red if charge is <10% and is not charging.
 
+    # Example of a Graph (local fork addition):
+    # { Graph = "cpu", Stretch = 2 }
+    # { Graph = "memory", Stretch = 2 }
+    # Draws a usage history graph (one sample every 2 s, last 2 minutes)
+    # with the current percentage on top. Accepted values: cpu, memory.
     # Example of a Spacer:
     # { Stretch = 3 }
     # Stretch functions the same way as it does for normal buttons.

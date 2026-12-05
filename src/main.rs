@@ -29,7 +29,7 @@ use nix::{
 use privdrop::PrivDrop;
 use std::{
     cmp::min,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fs::{self, File, OpenOptions},
     os::{
         fd::{AsFd, AsRawFd},
@@ -58,6 +58,108 @@ const BUTTON_COLOR_INACTIVE: f64 = 0.200;
 const BUTTON_COLOR_ACTIVE: f64 = 0.400;
 const DEFAULT_ICON_SIZE: i32 = 48;
 const TIMEOUT_MS: i32 = 10 * 1000;
+const GRAPH_INTERVAL_MS: i32 = 2 * 1000;
+const GRAPH_HISTORY_LEN: usize = 60;
+const GRAPH_FONT_SIZE: f64 = 26.0;
+const DEFAULT_FONT_SIZE: f64 = 32.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GraphKind {
+    Cpu,
+    Memory,
+}
+
+impl GraphKind {
+    fn label(self) -> &'static str {
+        match self {
+            GraphKind::Cpu => "CPU",
+            GraphKind::Memory => "RAM",
+        }
+    }
+    fn color(self) -> (f64, f64, f64) {
+        match self {
+            GraphKind::Cpu => (0.25, 0.60, 1.00),
+            GraphKind::Memory => (0.30, 0.80, 0.50),
+        }
+    }
+}
+
+/// Usage history of one graph button, values are fractions in 0.0..=1.0
+struct GraphState {
+    kind: GraphKind,
+    history: VecDeque<f64>,
+    // (idle, total) jiffies seen at the previous sample
+    prev_cpu: Option<(u64, u64)>,
+}
+
+fn read_cpu_times() -> Option<(u64, u64)> {
+    let stat = fs::read_to_string("/proc/stat").ok()?;
+    let fields = stat
+        .lines()
+        .next()?
+        .split_whitespace()
+        .skip(1)
+        .take(8)
+        .map(|f| f.parse::<u64>().ok())
+        .collect::<Option<Vec<_>>>()?;
+    if fields.len() < 5 {
+        return None;
+    }
+    // idle + iowait
+    Some((fields[3] + fields[4], fields.iter().sum()))
+}
+
+fn read_memory_usage() -> Option<f64> {
+    let meminfo = fs::read_to_string("/proc/meminfo").ok()?;
+    let field = |name: &str| {
+        meminfo
+            .lines()
+            .find_map(|l| l.strip_prefix(name))
+            .and_then(|l| l.split_whitespace().next())
+            .and_then(|v| v.parse::<f64>().ok())
+    };
+    let total = field("MemTotal:")?;
+    let available = field("MemAvailable:")?;
+    if total <= 0.0 {
+        return None;
+    }
+    Some(1.0 - available / total)
+}
+
+impl GraphState {
+    fn new(kind: GraphKind) -> GraphState {
+        let mut state = GraphState {
+            kind,
+            history: VecDeque::with_capacity(GRAPH_HISTORY_LEN),
+            prev_cpu: None,
+        };
+        state.sample();
+        state
+    }
+    fn sample(&mut self) {
+        let value = match self.kind {
+            GraphKind::Cpu => {
+                let now = read_cpu_times();
+                let value = match (self.prev_cpu, now) {
+                    (Some((prev_idle, prev_total)), Some((idle, total))) if total > prev_total => {
+                        let busy = (total - prev_total).saturating_sub(idle.saturating_sub(prev_idle));
+                        Some(busy as f64 / (total - prev_total) as f64)
+                    }
+                    _ => None,
+                };
+                self.prev_cpu = now;
+                value
+            }
+            GraphKind::Memory => read_memory_usage(),
+        };
+        if let Some(value) = value {
+            if self.history.len() == GRAPH_HISTORY_LEN {
+                self.history.pop_front();
+            }
+            self.history.push_back(value.clamp(0.0, 1.0));
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BatteryState {
@@ -94,6 +196,7 @@ enum ButtonImage {
     Bitmap(ImageSurface),
     Time(Vec<ChronoItem<'static>>, Locale),
     Battery(String, BatteryIconMode, BatteryImages),
+    Graph(GraphState),
     Spacer,
 }
 
@@ -268,8 +371,24 @@ impl Button {
             } else {
                 Button::new_text("Battery N/A".to_string(), cfg.action)
             }
+        } else if let Some(graph) = cfg.graph {
+            match graph.as_str() {
+                "cpu" => Button::new_graph(cfg.action, GraphKind::Cpu),
+                "memory" => Button::new_graph(cfg.action, GraphKind::Memory),
+                _ => Button::new_text("Graph N/A".to_string(), cfg.action),
+            }
         } else {
             Button::new_spacer()
+        }
+    }
+    fn new_graph(action: Vec<Key>, kind: GraphKind) -> Button {
+        Button {
+            action,
+            active: false,
+            changed: false,
+            image: ButtonImage::Graph(GraphState::new(kind)),
+            icon_width: 0.0,
+            icon_height: 0.0,
         }
     }
     fn new_spacer() -> Button {
@@ -509,6 +628,62 @@ impl Button {
                     c.show_text(&percent_str).unwrap();
                 }
             }
+            ButtonImage::Graph(graph) => {
+                // same vertical extent as the button box drawn by FunctionLayer::draw
+                let top = height as f64 * 0.15;
+                let bottom = height as f64 * 0.85;
+                let inset = 8.0;
+                let x0 = button_left_edge + inset;
+                let w = button_width as f64 - inset * 2.0;
+                let n = graph.history.len();
+                if n >= 2 && w > 0.0 {
+                    let (r, g, b) = graph.kind.color();
+                    let step = w / (GRAPH_HISTORY_LEN - 1) as f64;
+                    // newest sample sits at the right edge
+                    let first_x = x0 + w - step * (n - 1) as f64;
+                    let point = |i: usize, v: f64| {
+                        (first_x + step * i as f64, bottom - v * (bottom - top))
+                    };
+                    c.save().unwrap();
+                    c.rectangle(x0, top, w, bottom - top);
+                    c.clip();
+                    c.new_path();
+                    c.move_to(first_x, bottom);
+                    for (i, v) in graph.history.iter().enumerate() {
+                        let (x, y) = point(i, *v);
+                        c.line_to(x, y);
+                    }
+                    c.line_to(x0 + w, bottom);
+                    c.close_path();
+                    c.set_source_rgba(r, g, b, 0.45);
+                    c.fill().unwrap();
+                    for (i, v) in graph.history.iter().enumerate() {
+                        let (x, y) = point(i, *v);
+                        if i == 0 {
+                            c.move_to(x, y);
+                        } else {
+                            c.line_to(x, y);
+                        }
+                    }
+                    c.set_line_width(2.0);
+                    c.set_source_rgb(r, g, b);
+                    c.stroke().unwrap();
+                    c.restore().unwrap();
+                }
+                let text = match graph.history.back() {
+                    Some(v) => format!("{} {:.0}%", graph.kind.label(), v * 100.0),
+                    None => graph.kind.label().to_string(),
+                };
+                c.set_source_rgb(1.0, 1.0, 1.0);
+                c.set_font_size(GRAPH_FONT_SIZE);
+                let extents = c.text_extents(&text).unwrap();
+                c.move_to(
+                    button_left_edge + (button_width as f64 / 2.0 - extents.width() / 2.0).round(),
+                    y_shift + (height as f64 / 2.0 + extents.height() / 2.0).round(),
+                );
+                c.show_text(&text).unwrap();
+                c.set_font_size(DEFAULT_FONT_SIZE);
+            }
             ButtonImage::Spacer => (),
         }
     }
@@ -541,6 +716,7 @@ impl Button {
 pub struct FunctionLayer {
     displays_time: bool,
     displays_battery: bool,
+    displays_graph: bool,
     buttons: Vec<(usize, Button)>,
     virtual_button_count: usize,
     faster_refresh: bool,
@@ -555,6 +731,7 @@ impl FunctionLayer {
         let mut virtual_button_count = 0;
         let displays_time = cfg.iter().any(|cfg| cfg.time.is_some());
         let displays_battery = cfg.iter().any(|cfg| cfg.battery.is_some());
+        let displays_graph = cfg.iter().any(|cfg| cfg.graph.is_some());
         let buttons = cfg
             .into_iter()
             .scan(&mut virtual_button_count, |state, cfg| {
@@ -572,6 +749,7 @@ impl FunctionLayer {
         FunctionLayer {
             displays_time,
             displays_battery,
+            displays_graph,
             buttons,
             virtual_button_count,
             faster_refresh,
@@ -613,7 +791,7 @@ impl FunctionLayer {
             c.paint().unwrap();
         }
         c.set_font_face(&config.font_face);
-        c.set_font_size(32.0);
+        c.set_font_size(DEFAULT_FONT_SIZE);
 
         for i in 0..self.buttons.len() {
             let end = if i + 1 < self.buttons.len() {
@@ -846,6 +1024,7 @@ fn real_main(drm: &mut DrmBackend) {
     let (mut cfg, mut layers) = cfg_mgr.load_config(width);
     let mut pixel_shift = PixelShiftManager::new();
     let mut last = Instant::now();
+    let mut last_graph_sample = Instant::now();
 
     // drop privileges to input and video group
     let groups = ["input", "video"];
@@ -928,6 +1107,25 @@ fn real_main(drm: &mut DrmBackend) {
             ((60 - now.second()) * 1000) as i32
         };
         let mut next_timeout_ms = min(ms_left, TIMEOUT_MS);
+
+        if layers.iter().any(|l| l.displays_graph) {
+            let elapsed = last_graph_sample.elapsed().as_millis() as i32;
+            if elapsed >= GRAPH_INTERVAL_MS {
+                // sample every layer so the history has no gap after a layer switch
+                for layer in layers.iter_mut() {
+                    for button in &mut layer.buttons {
+                        if let ButtonImage::Graph(graph) = &mut button.1.image {
+                            graph.sample();
+                            button.1.changed = true;
+                        }
+                    }
+                }
+                last_graph_sample = Instant::now();
+                next_timeout_ms = min(next_timeout_ms, GRAPH_INTERVAL_MS);
+            } else {
+                next_timeout_ms = min(next_timeout_ms, GRAPH_INTERVAL_MS - elapsed);
+            }
+        }
 
         if cfg.enable_pixel_shift {
             let (pixel_shift_needs_redraw, pixel_shift_next_timeout_ms) = pixel_shift.update();
