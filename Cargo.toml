@@ -1,13 +1,19 @@
 [package]
-name = "tiny-dfr"
+name = "better-touchbar"
 version = "0.3.8"
 edition = "2021"
 license = "MIT AND Apache-2.0"
-description = "The most basic dynamic function row daemon possible"
-homepage = "https://github.com/AsahiLinux/tiny-dfr"
-repository = "https://github.com/AsahiLinux/tiny-dfr.git"
+description = "Touch Bar daemon for Linux on Macs, based on tiny-dfr, with CPU and memory graphs"
+homepage = "https://github.com/schotek/better-touchbar"
+repository = "https://github.com/schotek/better-touchbar.git"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+# The binary, service and config paths keep the tiny-dfr name,
+# so this stays a drop-in replacement for it.
+[[bin]]
+name = "tiny-dfr"
+path = "src/main.rs"
 
 [dependencies]
 cairo-rs = { version = "0.22", default-features = false, features = ["freetype", "png"] }

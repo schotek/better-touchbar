@@ -24,6 +24,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8"
 
 [[package]]
+name = "better-touchbar"
+version = "0.3.8"
+dependencies = [
+ "anyhow",
+ "cairo-rs",
+ "chrono",
+ "drm",
+ "freedesktop-icons",
+ "freetype-rs",
+ "input",
+ "input-linux",
+ "input-linux-sys",
+ "libc",
+ "librsvg-rebind",
+ "nix 0.29.0",
+ "pkg-config",
+ "privdrop",
+ "rand",
+ "serde",
+ "toml 0.8.23",
+ "udev",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -925,30 +949,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
-]
-
-[[package]]
-name = "tiny-dfr"
-version = "0.3.8"
-dependencies = [
- "anyhow",
- "cairo-rs",
- "chrono",
- "drm",
- "freedesktop-icons",
- "freetype-rs",
- "input",
- "input-linux",
- "input-linux-sys",
- "libc",
- "librsvg-rebind",
- "nix 0.29.0",
- "pkg-config",
- "privdrop",
- "rand",
- "serde",
- "toml 0.8.23",
- "udev",
 ]
 
 [[package]]
