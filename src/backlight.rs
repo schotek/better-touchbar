@@ -43,7 +43,7 @@ fn find_backlight() -> Result<PathBuf> {
     Err(anyhow!("No Touch Bar backlight device found"))
 }
 
-fn find_display_backlight() -> Result<PathBuf> {
+pub fn find_display_backlight() -> Result<PathBuf> {
     for entry in fs::read_dir("/sys/class/backlight/")? {
         let entry = entry?;
         if [
@@ -59,6 +59,20 @@ fn find_display_backlight() -> Result<PathBuf> {
         }
     }
     Err(anyhow!("No Built-in Retina Display backlight device found"))
+}
+
+/// Brightness of the built-in display as a fraction in 0.0..=1.0
+pub fn display_brightness_fraction(path: &Path) -> Option<f64> {
+    let read = |attr: &str| {
+        fs::read_to_string(path.join(attr))
+            .ok()
+            .and_then(|s| s.trim().parse::<f64>().ok())
+    };
+    let max = read("max_brightness")?;
+    if max <= 0.0 {
+        return None;
+    }
+    Some((read("brightness")? / max).clamp(0.0, 1.0))
 }
 
 fn set_backlight(mut file: &File, value: u32) {

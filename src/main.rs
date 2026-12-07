@@ -1,5 +1,5 @@
 use anyhow::{anyhow, Result};
-use cairo::{Antialias, Context, Format, ImageSurface, Surface};
+use cairo::{Antialias, Context, Format, ImageSurface, LineCap, Surface};
 use chrono::{
     format::{Item as ChronoItem, StrftimeItems},
     Local, Locale, Timelike,
@@ -48,8 +48,8 @@ mod fonts;
 mod pixel_shift;
 
 use crate::config::ConfigManager;
-use backlight::BacklightManager;
-use config::{ButtonConfig, Config};
+use backlight::{display_brightness_fraction, find_display_backlight, BacklightManager};
+use config::{parse_color, ButtonConfig, Config, Rgb};
 use display::DrmBackend;
 use pixel_shift::{PixelShiftManager, PIXEL_SHIFT_WIDTH_PX};
 
@@ -62,6 +62,154 @@ const GRAPH_INTERVAL_MS: i32 = 2 * 1000;
 const GRAPH_HISTORY_LEN: usize = 60;
 const GRAPH_FONT_SIZE: f64 = 26.0;
 const DEFAULT_FONT_SIZE: f64 = 32.0;
+// finger travel that sends one key press of a slider
+const SLIDER_STEP_PX: f64 = 12.0;
+const SLIDER_ICON_SIZE: f64 = 40.0;
+const SLIDER_INSET_PX: f64 = 10.0;
+// how often and how long the real level is re-read after a change
+const SLIDER_FAST_POLL_MS: i32 = 100;
+const SLIDER_FAST_POLL_FOR: Duration = Duration::from_millis(1500);
+const WHITE: Rgb = (1.0, 1.0, 1.0);
+// written by the tiny-dfr-volume helper in the user's session: "<0.0..1.0>[ muted]"
+const VOLUME_LEVEL_PATH: &str = "/run/tiny-dfr/volume";
+
+/// Volume published by the session helper, and whether the output is muted.
+/// The directory is writable by every user, so the file is treated as untrusted:
+/// regular files only, never blocking, a few bytes at most.
+fn read_volume_level() -> (Option<f64>, bool) {
+    use std::io::Read;
+    let read = || -> Option<String> {
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+            .open(VOLUME_LEVEL_PATH)
+            .ok()?;
+        if !file.metadata().ok()?.is_file() {
+            return None;
+        }
+        let mut text = String::new();
+        file.take(64).read_to_string(&mut text).ok()?;
+        Some(text)
+    };
+    let Some(text) = read() else {
+        return (None, false);
+    };
+    let mut parts = text.split_whitespace();
+    let level = parts
+        .next()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(0.0, 1.0));
+    (level, level.is_some() && parts.next() == Some("muted"))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SliderKind {
+    Volume,
+    Brightness,
+}
+
+impl SliderKind {
+    /// (key sent when sliding left, key sent when sliding right)
+    fn keys(self) -> (Key, Key) {
+        match self {
+            SliderKind::Volume => (Key::VolumeDown, Key::VolumeUp),
+            SliderKind::Brightness => (Key::BrightnessDown, Key::BrightnessUp),
+        }
+    }
+    fn icons(self) -> (&'static str, &'static str) {
+        match self {
+            SliderKind::Volume => ("volume_down", "volume_up"),
+            SliderKind::Brightness => ("brightness_low", "brightness_high"),
+        }
+    }
+}
+
+/// A slider does not set a level itself: it sends the ordinary volume or
+/// brightness keys, one press per SLIDER_STEP_PX of finger travel, so the
+/// desktop reacts exactly as it does to the keys.
+struct SliderState {
+    kind: SliderKind,
+    low: Handle,
+    high: Handle,
+    // real level if it is known, drawn as the filled part
+    level: Option<f64>,
+    muted: bool,
+    level_path: Option<PathBuf>,
+    touch_x: Option<f64>,
+    anchor_x: f64,
+    moved: bool,
+}
+
+impl SliderState {
+    fn refresh_level(&mut self) -> bool {
+        let (level, muted) = match self.kind {
+            SliderKind::Brightness => (
+                self.level_path
+                    .as_deref()
+                    .and_then(display_brightness_fraction),
+                false,
+            ),
+            SliderKind::Volume => read_volume_level(),
+        };
+        let changed = level != self.level || muted != self.muted;
+        self.level = level;
+        self.muted = muted;
+        changed
+    }
+    fn touch_start(&mut self, x: f64) {
+        self.touch_x = Some(x);
+        self.anchor_x = x;
+        self.moved = false;
+    }
+    /// Returns how many steps the finger moved since the last call, negative to the left
+    fn touch_move(&mut self, x: f64) -> i32 {
+        self.touch_x = Some(x);
+        let steps = ((x - self.anchor_x) / SLIDER_STEP_PX).trunc();
+        if steps != 0.0 {
+            self.anchor_x += steps * SLIDER_STEP_PX;
+            self.moved = true;
+        }
+        steps as i32
+    }
+    /// Ends the touch. A tap without sliding is one step: Some(true) for the
+    /// right half of the button (up), Some(false) for the left half (down).
+    fn touch_end(&mut self, button_center: f64) -> Option<bool> {
+        let x = self.touch_x.take()?;
+        if self.moved {
+            None
+        } else {
+            Some(x >= button_center)
+        }
+    }
+}
+
+fn slider_track(button_left_edge: f64, button_width: f64) -> (f64, f64) {
+    let margin = SLIDER_INSET_PX * 2.0 + SLIDER_ICON_SIZE;
+    (
+        button_left_edge + margin,
+        button_left_edge + button_width - margin,
+    )
+}
+
+/// Renders an icon, in its own colors or, with a tint, as a single-color shape
+fn render_svg(c: &Context, svg: &Handle, rect: &Rectangle, tint: Option<Rgb>) {
+    match tint {
+        None => svg.render_document(c, rect).unwrap(),
+        Some((r, g, b)) => {
+            c.push_group();
+            svg.render_document(c, rect).unwrap();
+            let shape = c.pop_group().unwrap();
+            c.set_source_rgb(r, g, b);
+            c.mask(&shape).unwrap();
+        }
+    }
+}
+
+fn lighten((r, g, b): Rgb) -> Rgb {
+    let mix = |v: f64| v + (1.0 - v) * 0.3;
+    (mix(r), mix(g), mix(b))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GraphKind {
@@ -197,6 +345,7 @@ enum ButtonImage {
     Time(Vec<ChronoItem<'static>>, Locale),
     Battery(String, BatteryIconMode, BatteryImages),
     Graph(GraphState),
+    Slider(SliderState),
     Spacer,
 }
 
@@ -207,6 +356,9 @@ struct Button {
     action: Vec<Key>,
     icon_width: f64,
     icon_height: f64,
+    // from the button's Color key: background of a plain button,
+    // accent of a graph or a slider
+    color: Option<Rgb>,
 }
 
 fn try_load_svg(path: &str) -> Result<ButtonImage> {
@@ -352,7 +504,13 @@ fn get_battery_state(battery: &str) -> (u32, BatteryState) {
 }
 
 impl Button {
-    fn with_config(cfg: ButtonConfig) -> Button {
+    fn with_config(mut cfg: ButtonConfig) -> Button {
+        let color = cfg.color.take().and_then(|c| parse_color(&c));
+        let mut button = Button::from_config(cfg);
+        button.color = color;
+        button
+    }
+    fn from_config(cfg: ButtonConfig) -> Button {
         if let Some(text) = cfg.text {
             Button::new_text(text, cfg.action)
         } else if let Some(icon) = cfg.icon {
@@ -371,6 +529,12 @@ impl Button {
             } else {
                 Button::new_text("Battery N/A".to_string(), cfg.action)
             }
+        } else if let Some(slider) = cfg.slider {
+            match slider.as_str() {
+                "volume" => Button::new_slider(SliderKind::Volume, cfg.theme),
+                "brightness" => Button::new_slider(SliderKind::Brightness, cfg.theme),
+                _ => Button::new_text("Slider N/A".to_string(), cfg.action),
+            }
         } else if let Some(graph) = cfg.graph {
             match graph.as_str() {
                 "cpu" => Button::new_graph(cfg.action, GraphKind::Cpu),
@@ -381,11 +545,47 @@ impl Button {
             Button::new_spacer()
         }
     }
+    fn new_slider(kind: SliderKind, theme: Option<impl AsRef<str>>) -> Button {
+        let (low, high) = kind.icons();
+        let mut state = SliderState {
+            kind,
+            low: Self::load_battery_image(low, theme.as_ref()),
+            high: Self::load_battery_image(high, theme.as_ref()),
+            level: None,
+            muted: false,
+            level_path: match kind {
+                SliderKind::Brightness => find_display_backlight().ok(),
+                SliderKind::Volume => None,
+            },
+            touch_x: None,
+            anchor_x: 0.0,
+            moved: false,
+        };
+        state.refresh_level();
+        Button {
+            // the keys are sent by the touch handling, not by set_active
+            action: vec![],
+            active: false,
+            changed: false,
+            color: None,
+            image: ButtonImage::Slider(state),
+            icon_width: 0.0,
+            icon_height: 0.0,
+        }
+    }
+    /// Background set with the Color key. Graphs and sliders use it as their accent instead.
+    fn background_override(&self) -> Option<Rgb> {
+        match self.image {
+            ButtonImage::Graph(_) | ButtonImage::Slider(_) => None,
+            _ => self.color,
+        }
+    }
     fn new_graph(action: Vec<Key>, kind: GraphKind) -> Button {
         Button {
             action,
             active: false,
             changed: false,
+            color: None,
             image: ButtonImage::Graph(GraphState::new(kind)),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -396,6 +596,7 @@ impl Button {
             action: vec![],
             active: false,
             changed: false,
+            color: None,
             image: ButtonImage::Spacer,
             icon_width: 0.0,
             icon_height: 0.0,
@@ -406,6 +607,7 @@ impl Button {
             action,
             active: false,
             changed: false,
+            color: None,
             image: ButtonImage::Text(text),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -427,6 +629,7 @@ impl Button {
             icon_height: icon_height as f64,
             active: false,
             changed: false,
+            color: None,
         }
     }
     fn load_battery_image(icon: &str, theme: Option<impl AsRef<str>>) -> Handle {
@@ -469,6 +672,7 @@ impl Button {
             action,
             active: false,
             changed: false,
+            color: None,
             image: ButtonImage::Battery(
                 battery,
                 battery_mode,
@@ -504,6 +708,7 @@ impl Button {
             action,
             active: false,
             changed: false,
+            color: None,
             image: ButtonImage::Time(format_items, locale),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -530,6 +735,8 @@ impl Button {
         button_left_edge: f64,
         button_width: u64,
         y_shift: f64,
+        text_color: Rgb,
+        tint: Option<Rgb>,
     ) {
         match &self.image {
             ButtonImage::Text(text) => {
@@ -545,8 +752,12 @@ impl Button {
                     button_left_edge + (button_width as f64 / 2.0 - self.icon_width / 2.0).round();
                 let y = y_shift + ((height as f64 - self.icon_height) / 2.0).round();
 
-                svg.render_document(c, &Rectangle::new(x, y, self.icon_width, self.icon_height))
-                    .unwrap();
+                render_svg(
+                    c,
+                    svg,
+                    &Rectangle::new(x, y, self.icon_width, self.icon_height),
+                    tint,
+                );
             }
             ButtonImage::Bitmap(surf) => {
                 let x =
@@ -612,11 +823,12 @@ impl Button {
                     let x = button_left_edge + (button_width as f64 / 2.0 - width / 2.0).round();
                     let y = y_shift + ((height as f64 - DEFAULT_ICON_SIZE as f64) / 2.0).round();
 
-                    svg.render_document(
+                    render_svg(
                         c,
+                        svg,
                         &Rectangle::new(x, y, DEFAULT_ICON_SIZE as f64, DEFAULT_ICON_SIZE as f64),
-                    )
-                    .unwrap();
+                        tint,
+                    );
                 }
                 if battery_mode.should_draw_text() {
                     c.move_to(
@@ -637,7 +849,7 @@ impl Button {
                 let w = button_width as f64 - inset * 2.0;
                 let n = graph.history.len();
                 if n >= 2 && w > 0.0 {
-                    let (r, g, b) = graph.kind.color();
+                    let (r, g, b) = self.color.unwrap_or(graph.kind.color());
                     let step = w / (GRAPH_HISTORY_LEN - 1) as f64;
                     // newest sample sits at the right edge
                     let first_x = x0 + w - step * (n - 1) as f64;
@@ -674,7 +886,7 @@ impl Button {
                     Some(v) => format!("{} {:.0}%", graph.kind.label(), v * 100.0),
                     None => graph.kind.label().to_string(),
                 };
-                c.set_source_rgb(1.0, 1.0, 1.0);
+                c.set_source_rgb(text_color.0, text_color.1, text_color.2);
                 c.set_font_size(GRAPH_FONT_SIZE);
                 let extents = c.text_extents(&text).unwrap();
                 c.move_to(
@@ -683,6 +895,59 @@ impl Button {
                 );
                 c.show_text(&text).unwrap();
                 c.set_font_size(DEFAULT_FONT_SIZE);
+            }
+            ButtonImage::Slider(slider) => {
+                let mid = y_shift + (height as f64 / 2.0).round();
+                let icon_y = mid - SLIDER_ICON_SIZE / 2.0;
+                let left = button_left_edge + SLIDER_INSET_PX;
+                let right = button_left_edge + button_width as f64 - SLIDER_INSET_PX;
+                render_svg(
+                    c,
+                    &slider.low,
+                    &Rectangle::new(left, icon_y, SLIDER_ICON_SIZE, SLIDER_ICON_SIZE),
+                    tint,
+                );
+                render_svg(
+                    c,
+                    &slider.high,
+                    &Rectangle::new(
+                        right - SLIDER_ICON_SIZE,
+                        icon_y,
+                        SLIDER_ICON_SIZE,
+                        SLIDER_ICON_SIZE,
+                    ),
+                    tint,
+                );
+                let (track_a, track_b) = slider_track(button_left_edge, button_width as f64);
+                if track_b > track_a {
+                    let (ar, ag, ab) = self.color.unwrap_or(text_color);
+                    c.save().unwrap();
+                    c.new_path();
+                    c.set_line_cap(LineCap::Round);
+                    c.set_line_width(6.0);
+                    c.set_source_rgba(text_color.0, text_color.1, text_color.2, 0.3);
+                    c.move_to(track_a, mid);
+                    c.line_to(track_b, mid);
+                    c.stroke().unwrap();
+                    if let Some(level) = slider.level {
+                        c.set_source_rgba(ar, ag, ab, if slider.muted { 0.35 } else { 1.0 });
+                        c.move_to(track_a, mid);
+                        c.line_to(track_a + (track_b - track_a) * level, mid);
+                        c.stroke().unwrap();
+                    }
+                    if let Some(x) = slider.touch_x {
+                        c.set_source_rgb(ar, ag, ab);
+                        c.arc(
+                            x.clamp(track_a, track_b),
+                            mid,
+                            9.0,
+                            0.0,
+                            std::f64::consts::TAU,
+                        );
+                        c.fill().unwrap();
+                    }
+                    c.restore().unwrap();
+                }
             }
             ButtonImage::Spacer => (),
         }
@@ -698,16 +963,19 @@ impl Button {
             toggle_keys(uinput, &self.action, active as i32);
         }
     }
-    fn set_background_color(&self, c: &Context, color: f64) {
+    /// `level` is the brightness used for the battery's charging and low states,
+    /// `rgb` the background in every other case
+    fn set_background_color(&self, c: &Context, level: f64, rgb: Rgb) {
+        let (r, g, b) = rgb;
         if let ButtonImage::Battery(battery, _, _) = &self.image {
             let (_, state) = get_battery_state(battery);
             match state {
-                BatteryState::NotCharging => c.set_source_rgb(color, color, color),
-                BatteryState::Charging => c.set_source_rgb(0.0, color, 0.0),
-                BatteryState::Low => c.set_source_rgb(color, 0.0, 0.0),
+                BatteryState::NotCharging => c.set_source_rgb(r, g, b),
+                BatteryState::Charging => c.set_source_rgb(0.0, level, 0.0),
+                BatteryState::Low => c.set_source_rgb(level, 0.0, 0.0),
             }
         } else {
-            c.set_source_rgb(color, color, color);
+            c.set_source_rgb(r, g, b);
         }
     }
 }
@@ -833,7 +1101,17 @@ impl FunctionLayer {
                 c.fill().unwrap();
             }
             if !matches!(button.image, ButtonImage::Spacer) {
-                button.set_background_color(&c, color);
+                let own = button.background_override();
+                let rgb = if button.active {
+                    own.map(lighten).unwrap_or(config.button_active_color)
+                } else if let Some(own) = own {
+                    own
+                } else if config.show_button_outlines {
+                    config.button_color
+                } else {
+                    (0.0, 0.0, 0.0)
+                };
+                button.set_background_color(&c, color, rgb);
                 // draw box with rounded corners
                 c.new_sub_path();
                 let left = left_edge + radius;
@@ -869,13 +1147,16 @@ impl FunctionLayer {
                 c.close_path();
                 c.fill().unwrap();
             }
-            c.set_source_rgb(1.0, 1.0, 1.0);
+            let text_color = config.text_color.unwrap_or(WHITE);
+            c.set_source_rgb(text_color.0, text_color.1, text_color.2);
             button.render(
                 &c,
                 height,
                 left_edge,
                 button_width.ceil() as u64,
                 pixel_shift_y,
+                text_color,
+                config.text_color,
             );
 
             button.changed = false;
@@ -891,6 +1172,24 @@ impl FunctionLayer {
         }
 
         modified_regions
+    }
+
+    /// Left edge and width of button `i` in touch coordinates
+    fn button_bounds(&self, width: u16, i: usize) -> (f64, f64) {
+        let virtual_button_width =
+            (width as i32 - (BUTTON_SPACING_PX * (self.virtual_button_count - 1) as i32)) as f64
+                / self.virtual_button_count as f64;
+        let start = self.buttons[i].0;
+        let end = if i + 1 < self.buttons.len() {
+            self.buttons[i + 1].0
+        } else {
+            self.virtual_button_count
+        };
+        let left_edge = (start as f64 * (virtual_button_width + BUTTON_SPACING_PX as f64)).floor();
+        let button_width = virtual_button_width
+            + ((end - start - 1) as f64 * (virtual_button_width + BUTTON_SPACING_PX as f64))
+                .floor();
+        (left_edge, button_width)
     }
 
     fn hit(&self, width: u16, height: u16, x: f64, y: f64, i: Option<usize>) -> Option<usize> {
@@ -989,6 +1288,16 @@ where
     );
 }
 
+/// One press and release of a key
+fn tap_key<F>(uinput: &mut UInputHandle<F>, key: Key)
+where
+    F: AsRawFd,
+{
+    let keys = vec![key];
+    toggle_keys(uinput, &keys, 1);
+    toggle_keys(uinput, &keys, 0);
+}
+
 fn main() {
     let mut drm = DrmBackend::open_card().unwrap();
     let (height, width) = drm.mode().size();
@@ -1025,6 +1334,7 @@ fn real_main(drm: &mut DrmBackend) {
     let mut pixel_shift = PixelShiftManager::new();
     let mut last = Instant::now();
     let mut last_graph_sample = Instant::now();
+    let mut fast_poll_until = Instant::now();
 
     // drop privileges to input and video group
     let groups = ["input", "video"];
@@ -1127,6 +1437,18 @@ fn real_main(drm: &mut DrmBackend) {
             }
         }
 
+        // sliders that show a level follow the real one
+        for button in &mut layers[active_layer].buttons {
+            if let ButtonImage::Slider(slider) = &mut button.1.image {
+                if slider.refresh_level() {
+                    button.1.changed = true;
+                }
+            }
+        }
+        if Instant::now() < fast_poll_until {
+            next_timeout_ms = min(next_timeout_ms, SLIDER_FAST_POLL_MS);
+        }
+
         if cfg.enable_pixel_shift {
             let (pixel_shift_needs_redraw, pixel_shift_next_timeout_ms) = pixel_shift.update();
             if pixel_shift_needs_redraw {
@@ -1194,6 +1516,19 @@ fn real_main(drm: &mut DrmBackend) {
                     }
                 }
                 Event::Keyboard(KeyboardEvent::Key(key)) => {
+                    if [
+                        Key::BrightnessUp,
+                        Key::BrightnessDown,
+                        Key::VolumeUp,
+                        Key::VolumeDown,
+                        Key::Mute,
+                    ]
+                    .iter()
+                    .any(|k| key.key() == *k as u32)
+                    {
+                        // the desktop changes the level shortly after the key
+                        fast_poll_until = Instant::now() + SLIDER_FAST_POLL_FOR;
+                    }
                     if key.key() == Key::Fn as u32 {
                         if cfg.double_press_switch_layers > 0 && key.key_state() == KeyState::Pressed {
                             if last.elapsed() < Duration::from_millis(cfg.double_press_switch_layers.into()) {
@@ -1221,9 +1556,11 @@ fn real_main(drm: &mut DrmBackend) {
                             let y = dn.y_transformed(height as u32);
                             if let Some(btn) = layers[active_layer].hit(width, height, x, y, None) {
                                 touches.insert(dn.seat_slot(), (active_layer, btn));
-                                layers[active_layer].buttons[btn]
-                                    .1
-                                    .set_active(&mut uinput, true);
+                                let button = &mut layers[active_layer].buttons[btn].1;
+                                if let ButtonImage::Slider(slider) = &mut button.image {
+                                    slider.touch_start(x);
+                                }
+                                button.set_active(&mut uinput, true);
                             }
                         }
                         TouchEvent::Motion(mtn) => {
@@ -1234,6 +1571,19 @@ fn real_main(drm: &mut DrmBackend) {
                             let x = mtn.x_transformed(width as u32);
                             let y = mtn.y_transformed(height as u32);
                             let (layer, btn) = *touches.get(&mtn.seat_slot()).unwrap();
+                            let button = &mut layers[layer].buttons[btn].1;
+                            if let ButtonImage::Slider(slider) = &mut button.image {
+                                if slider.touch_x.is_none() {
+                                    continue;
+                                }
+                                let steps = slider.touch_move(x);
+                                let (down, up) = slider.kind.keys();
+                                for _ in 0..steps.abs() {
+                                    tap_key(&mut uinput, if steps > 0 { up } else { down });
+                                }
+                                button.changed = true;
+                                continue;
+                            }
                             let hit = layers[active_layer]
                                 .hit(width, height, x, y, Some(btn))
                                 .is_some();
@@ -1244,7 +1594,16 @@ fn real_main(drm: &mut DrmBackend) {
                                 continue;
                             }
                             let (layer, btn) = *touches.get(&up.seat_slot()).unwrap();
-                            layers[layer].buttons[btn].1.set_active(&mut uinput, false);
+                            let (left, button_width) = layers[layer].button_bounds(width, btn);
+                            let button = &mut layers[layer].buttons[btn].1;
+                            if let ButtonImage::Slider(slider) = &mut button.image {
+                                if let Some(up) = slider.touch_end(left + button_width / 2.0) {
+                                    let (down_key, up_key) = slider.kind.keys();
+                                    tap_key(&mut uinput, if up { up_key } else { down_key });
+                                }
+                                button.changed = true;
+                            }
+                            button.set_active(&mut uinput, false);
                         }
                         _ => {}
                     }
@@ -1253,5 +1612,125 @@ fn real_main(drm: &mut DrmBackend) {
             }
         }
         backlight.update_backlight(&cfg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Layer {
+        keys: Vec<ButtonConfig>,
+    }
+
+    fn slider() -> SliderState {
+        SliderState {
+            kind: SliderKind::Volume,
+            low: Button::load_battery_image("volume_down", None::<&str>),
+            high: Button::load_battery_image("volume_up", None::<&str>),
+            level: None,
+            muted: false,
+            level_path: None,
+            touch_x: None,
+            anchor_x: 0.0,
+            moved: false,
+        }
+    }
+
+    #[test]
+    fn slider_sends_one_step_per_12_px() {
+        let mut s = slider();
+        s.touch_start(500.0);
+        assert_eq!(s.touch_move(505.0), 0); // not far enough yet
+        assert_eq!(s.touch_move(513.0), 1);
+        assert_eq!(s.touch_move(523.0), 0); // 23 px in total: still one step
+        assert_eq!(s.touch_move(560.0), 4); // 60 px in total: five steps
+        assert_eq!(s.touch_move(500.0), -5); // and all the way back
+        // total travel of a slide to the right and back sends as many downs as ups
+        assert_eq!(s.touch_end(500.0), None); // a slide is not a tap
+    }
+
+    #[test]
+    fn slider_tap_is_one_step_by_half() {
+        let mut s = slider();
+        s.touch_start(480.0);
+        assert_eq!(s.touch_move(483.0), 0); // a finger never rests perfectly still
+        assert_eq!(s.touch_end(500.0), Some(false)); // left half: down
+        s.touch_start(520.0);
+        assert_eq!(s.touch_end(500.0), Some(true)); // right half: up
+        assert_eq!(s.touch_end(500.0), None); // no touch, nothing to end
+    }
+
+    #[test]
+    fn colors_parse() {
+        assert_eq!(parse_color("#ff0000"), Some((1.0, 0.0, 0.0)));
+        assert_eq!(parse_color("#0f0"), Some((0.0, 1.0, 0.0)));
+        assert_eq!(parse_color("0000ff"), Some((0.0, 0.0, 1.0)));
+        assert_eq!(parse_color("#12345"), None);
+        assert_eq!(parse_color("red"), None);
+        assert_eq!(parse_color("#ggg"), None);
+    }
+
+    /// Draws a layer with every button type into target/preview.png (rotated like the
+    /// Touch Bar's framebuffer) so that a change can be looked at without the hardware.
+    #[test]
+    fn render_preview() {
+        let layer: Layer = toml::from_str(
+            r##"Keys = [
+                { Slider = "brightness", Stretch = 3 },
+                { Icon = "backlight_low", Action = "IllumDown" },
+                { Icon = "play_pause", Action = "PlayPause", Color = "#803030" },
+                { Text = "F1", Action = "F1" },
+                { Slider = "volume", Stretch = 3, Color = "#40a0ff" },
+                { Graph = "cpu", Stretch = 2 },
+                { Graph = "memory", Stretch = 2, Color = "#ff9040" },
+                { Stretch = 1 },
+                { Time = "%H:%M", Action = "Time", Stretch = 2 },
+            ]"##,
+        )
+        .unwrap();
+        let mut layer = FunctionLayer::with_config(layer.keys);
+        for (i, (_, button)) in layer.buttons.iter_mut().enumerate() {
+            match &mut button.image {
+                ButtonImage::Graph(graph) => {
+                    graph.history.clear();
+                    for n in 0..GRAPH_HISTORY_LEN {
+                        let v = 0.5 + 0.4 * ((n + i * 7) as f64 / 5.0).sin();
+                        graph.history.push_back(v);
+                    }
+                }
+                ButtonImage::Slider(slider) => {
+                    if slider.kind == SliderKind::Volume {
+                        slider.touch_start(900.0);
+                        slider.level = Some(0.5);
+                        button.active = true;
+                    } else {
+                        slider.level = Some(0.6);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let colors = std::env::var("PREVIEW_COLORS").is_ok();
+        let config = Config {
+            show_button_outlines: true,
+            enable_pixel_shift: false,
+            font_face: config::load_font(":bold"),
+            adaptive_brightness: true,
+            active_brightness: 128,
+            double_press_switch_layers: 0,
+            button_color: if colors { parse_color("#1d2a44").unwrap() } else { (0.2, 0.2, 0.2) },
+            button_active_color: if colors { parse_color("#35508a").unwrap() } else { (0.4, 0.4, 0.4) },
+            text_color: if colors { parse_color("#ffd27f") } else { None },
+        };
+        let (width, height) = (2008, 60);
+        let surface = ImageSurface::create(Format::ARgb32, height, width).unwrap();
+        layer.draw(&config, width, height, &surface, (0.0, 0.0), true);
+        let name = if colors { "target/preview-colors.png" } else { "target/preview.png" };
+        let mut file = File::create(name).unwrap();
+        surface.write_to_png(&mut file).unwrap();
     }
 }

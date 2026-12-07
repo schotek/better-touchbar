@@ -14,6 +14,33 @@ use serde::{
 };
 use std::{fmt, fs::read_to_string, os::fd::AsFd};
 
+pub type Rgb = (f64, f64, f64);
+
+const DEFAULT_BUTTON_COLOR: Rgb = (0.2, 0.2, 0.2);
+const DEFAULT_BUTTON_ACTIVE_COLOR: Rgb = (0.4, 0.4, 0.4);
+
+/// Parses "#rrggbb" or "#rgb". Anything else is reported and ignored.
+pub fn parse_color(value: &str) -> Option<Rgb> {
+    let hex = value.trim().trim_start_matches('#');
+    let digits = match hex.len() {
+        3 => hex.chars().flat_map(|ch| [ch, ch]).collect::<String>(),
+        6 => hex.to_string(),
+        _ => String::new(),
+    };
+    let parsed = u32::from_str_radix(&digits, 16).ok().filter(|_| digits.len() == 6);
+    match parsed {
+        Some(rgb) => Some((
+            ((rgb >> 16) & 0xff) as f64 / 255.0,
+            ((rgb >> 8) & 0xff) as f64 / 255.0,
+            (rgb & 0xff) as f64 / 255.0,
+        )),
+        None => {
+            println!("Invalid color {value:?}, expected #rrggbb or #rgb, ignoring it.");
+            None
+        }
+    }
+}
+
 const USER_CFG_PATH: &str = "/etc/tiny-dfr/config.toml";
 
 pub struct Config {
@@ -23,6 +50,10 @@ pub struct Config {
     pub adaptive_brightness: bool,
     pub active_brightness: u32,
     pub double_press_switch_layers: u32,
+    pub button_color: Rgb,
+    pub button_active_color: Rgb,
+    // None keeps white text and the icons' own colors
+    pub text_color: Option<Rgb>,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +66,9 @@ struct ConfigProxy {
     adaptive_brightness: Option<bool>,
     active_brightness: Option<u32>,
     double_press_switch_layers: Option<u32>,
+    button_color: Option<String>,
+    button_active_color: Option<String>,
+    text_color: Option<String>,
     primary_layer_keys: Option<Vec<ButtonConfig>>,
     media_layer_keys: Option<Vec<ButtonConfig>>,
 }
@@ -76,6 +110,8 @@ pub struct ButtonConfig {
     pub time: Option<String>,
     pub battery: Option<String>,
     pub graph: Option<String>,
+    pub slider: Option<String>,
+    pub color: Option<String>,
     pub locale: Option<String>,
     #[serde(deserialize_with = "array_or_single", default)]
     pub action: Vec<Key>,
@@ -84,7 +120,7 @@ pub struct ButtonConfig {
     pub icon_height: Option<i32>,
 }
 
-fn load_font(name: &str) -> FontFace {
+pub(crate) fn load_font(name: &str) -> FontFace {
     let fontconfig = FontConfig::new();
     let mut pattern = Pattern::new(name);
     fontconfig.perform_substitutions(&mut pattern);
@@ -116,6 +152,9 @@ fn load_config(width: u16) -> (Config, [FunctionLayer; 2]) {
         base.primary_layer_keys = user.primary_layer_keys.or(base.primary_layer_keys);
         base.active_brightness = user.active_brightness.or(base.active_brightness);
         base.double_press_switch_layers = user.double_press_switch_layers.or(base.double_press_switch_layers);
+        base.button_color = user.button_color.or(base.button_color);
+        base.button_active_color = user.button_active_color.or(base.button_active_color);
+        base.text_color = user.text_color.or(base.text_color);
     };
     let mut media_layer_keys = base.media_layer_keys.unwrap();
     let mut primary_layer_keys = base.primary_layer_keys.unwrap();
@@ -133,6 +172,8 @@ fn load_config(width: u16) -> (Config, [FunctionLayer; 2]) {
                     locale: None,
                     battery: None,
                     graph: None,
+                    slider: None,
+                    color: None,
                     icon_width: None,
                     icon_height: None,
                 },
@@ -153,6 +194,15 @@ fn load_config(width: u16) -> (Config, [FunctionLayer; 2]) {
         font_face: load_font(&base.font_template.unwrap()),
         active_brightness: base.active_brightness.unwrap(),
         double_press_switch_layers: base.double_press_switch_layers.unwrap(),
+        button_color: base
+            .button_color
+            .and_then(|c| parse_color(&c))
+            .unwrap_or(DEFAULT_BUTTON_COLOR),
+        button_active_color: base
+            .button_active_color
+            .and_then(|c| parse_color(&c))
+            .unwrap_or(DEFAULT_BUTTON_ACTIVE_COLOR),
+        text_color: base.text_color.and_then(|c| parse_color(&c)),
     };
     (cfg, layers)
 }

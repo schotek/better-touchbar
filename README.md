@@ -17,6 +17,35 @@ problems with it here and not to tiny-dfr.
   { Graph = "memory", Stretch = 2 },
   ```
 
+- **Volume and brightness sliders.** Slide a finger along the button, or tap its left or right half
+  for one step. A slider sends the ordinary volume or brightness keys (one press per 12 px of finger
+  travel), so the desktop reacts as it does to the keys. Both show the current level:
+
+  ```toml
+  { Slider = "brightness", Stretch = 3 },
+  { Slider = "volume",     Stretch = 3 },
+  ```
+
+  The daemon is a system service and cannot see a session's audio, so the volume level comes from
+  a small helper in the session. Install `bin/tiny-dfr-volume` to `/usr/bin`, the files in
+  `etc/tmpfiles.d` and `etc/systemd/user`, then run `systemctl --user enable --now tiny-dfr-volume`.
+  It needs `wpctl` and `pactl` (PipeWire). Without it the slider works, it just shows no level.
+
+- **Colors.** `ButtonColor`, `ButtonActiveColor` and `TextColor` set the colors of the whole bar
+  (`"#rrggbb"`); with `TextColor` set, icons are drawn in that color too. A single button can have
+  its own with `Color`, which on a graph or a slider is the color of the graph or the slider:
+
+  ```toml
+  ButtonColor = "#1d2a44"
+  TextColor = "#ffd27f"
+  # ...
+  { Icon = "play_pause", Action = "PlayPause", Color = "#803030" },
+  { Graph = "memory", Stretch = 2, Color = "#ff9040" },
+  ```
+
+`cargo test` draws a bar with every button type into `target/preview.png`, to look at a change
+without the hardware.
+
 Everything else works as in tiny-dfr. The program, the systemd service and the config paths keep the
 `tiny-dfr` name (`/usr/bin/tiny-dfr`, `/etc/tiny-dfr/config.toml`), so this is a drop-in replacement
 and an existing configuration keeps working.
