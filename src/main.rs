@@ -238,6 +238,22 @@ struct GraphState {
     history: VecDeque<f64>,
     // (idle, total) jiffies seen at the previous sample
     prev_cpu: Option<(u64, u64)>,
+    // memory in use at the last sample, in KiB
+    used_kib: Option<f64>,
+    // a tap on a memory graph switches between percent and the amount in use
+    show_absolute: bool,
+}
+
+/// "5.2 GB" for KiB in use (binary units, as free(1) and most system monitors count)
+fn format_memory(kib: f64) -> String {
+    let gib = kib / (1024.0 * 1024.0);
+    if gib >= 10.0 {
+        format!("{gib:.0} GB")
+    } else if gib >= 1.0 {
+        format!("{gib:.1} GB")
+    } else {
+        format!("{:.0} MB", kib / 1024.0)
+    }
 }
 
 fn read_cpu_times() -> Option<(u64, u64)> {
@@ -257,7 +273,8 @@ fn read_cpu_times() -> Option<(u64, u64)> {
     Some((fields[3] + fields[4], fields.iter().sum()))
 }
 
-fn read_memory_usage() -> Option<f64> {
+/// (fraction in use, KiB in use)
+fn read_memory_usage() -> Option<(f64, f64)> {
     let meminfo = fs::read_to_string("/proc/meminfo").ok()?;
     let field = |name: &str| {
         meminfo
@@ -271,7 +288,7 @@ fn read_memory_usage() -> Option<f64> {
     if total <= 0.0 {
         return None;
     }
-    Some(1.0 - available / total)
+    Some((1.0 - available / total, (total - available).max(0.0)))
 }
 
 impl GraphState {
@@ -280,6 +297,8 @@ impl GraphState {
             kind,
             history: VecDeque::with_capacity(GRAPH_HISTORY_LEN),
             prev_cpu: None,
+            used_kib: None,
+            show_absolute: false,
         };
         state.sample();
         state
@@ -298,7 +317,10 @@ impl GraphState {
                 self.prev_cpu = now;
                 value
             }
-            GraphKind::Memory => read_memory_usage(),
+            GraphKind::Memory => read_memory_usage().map(|(fraction, used_kib)| {
+                self.used_kib = Some(used_kib);
+                fraction
+            }),
         };
         if let Some(value) = value {
             if self.history.len() == GRAPH_HISTORY_LEN {
@@ -343,7 +365,8 @@ enum ButtonImage {
     Svg(Handle),
     Bitmap(ImageSurface),
     Time(Vec<ChronoItem<'static>>, Locale),
-    Battery(String, BatteryIconMode, BatteryImages),
+    // the last field: a tap switches the text to the current power draw
+    Battery(String, BatteryIconMode, BatteryImages, bool),
     Graph(GraphState),
     Slider(SliderState),
     Spacer,
@@ -456,8 +479,10 @@ fn find_battery_device() -> Option<String> {
         for entry in entries.flatten() {
             let dev_path = entry.path();
             let type_path = dev_path.join("type");
+            // "Device" is the battery of a mouse or a keyboard, not the Mac's
+            let scope = fs::read_to_string(dev_path.join("scope")).unwrap_or_default();
             if let Ok(typ) = fs::read_to_string(&type_path) {
-                if typ.trim() == "Battery" {
+                if typ.trim() == "Battery" && scope.trim() != "Device" {
                     if let Some(name) = dev_path.file_name().and_then(|n| n.to_str()) {
                         return Some(name.to_string());
                     }
@@ -466,6 +491,64 @@ fn find_battery_device() -> Option<String> {
         }
     }
     None
+}
+
+fn read_power_supply_attr(supply: &str, attr: &str) -> Option<f64> {
+    fs::read_to_string(format!("/sys/class/power_supply/{supply}/{attr}"))
+        .ok()
+        .and_then(|s| s.trim().parse::<f64>().ok())
+}
+
+/// Power flowing in or out of a power supply, in watts
+fn read_power_w(supply: &str) -> Option<f64> {
+    let microwatts = read_power_supply_attr(supply, "power_now").or_else(|| {
+        let current = read_power_supply_attr(supply, "current_now")?;
+        let voltage = read_power_supply_attr(supply, "voltage_now")?;
+        Some(current * voltage / 1e6)
+    })?;
+    Some(microwatts.abs() / 1e6)
+}
+
+fn find_mains_supply() -> Option<String> {
+    for entry in fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
+        let typ = fs::read_to_string(entry.path().join("type")).unwrap_or_default();
+        let online = fs::read_to_string(entry.path().join("online")).unwrap_or_default();
+        if typ.trim() == "Mains" && online.trim() != "0" {
+            return entry.file_name().to_str().map(str::to_string);
+        }
+    }
+    None
+}
+
+/// What the whole machine draws, in watts. On battery that is the battery's
+/// discharge. On the charger it is the charger's input minus what goes into
+/// the battery, when the charger reports its input.
+fn get_power_draw(battery: &str) -> Option<f64> {
+    let status = fs::read_to_string(format!("/sys/class/power_supply/{battery}/status"))
+        .unwrap_or_default();
+    let battery_w = read_power_w(battery);
+    if status.trim() == "Discharging" {
+        return battery_w;
+    }
+    match find_mains_supply().and_then(|ac| read_power_w(&ac)) {
+        Some(ac_w) => {
+            let charging_w = if status.trim() == "Charging" {
+                battery_w.unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            Some((ac_w - charging_w).max(0.0))
+        }
+        None => battery_w,
+    }
+}
+
+fn format_power(watts: f64) -> String {
+    if watts < 10.0 {
+        format!("{watts:.1} W")
+    } else {
+        format!("{watts:.0} W")
+    }
 }
 
 fn get_battery_state(battery: &str) -> (u32, BatteryState) {
@@ -681,6 +764,7 @@ impl Button {
                     bolt,
                     charging,
                 },
+                false,
             ),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -780,7 +864,7 @@ impl Button {
                 );
                 c.show_text(&formatted_time).unwrap();
             }
-            ButtonImage::Battery(battery, battery_mode, icons) => {
+            ButtonImage::Battery(battery, battery_mode, icons, show_power) => {
                 let (capacity, state) = get_battery_state(battery);
                 let icon = if battery_mode.should_draw_icon() {
                     Some(match state {
@@ -809,12 +893,19 @@ impl Button {
                 } else {
                     None
                 };
-                let percent_str = format!("{:.0}%", capacity);
+                let draw_text = battery_mode.should_draw_text() || *show_power;
+                let percent_str = if *show_power {
+                    get_power_draw(battery)
+                        .map(format_power)
+                        .unwrap_or_else(|| "– W".to_string())
+                } else {
+                    format!("{:.0}%", capacity)
+                };
                 let extents = c.text_extents(&percent_str).unwrap();
                 let mut width = extents.width();
                 let mut text_offset = 0;
                 if let Some(svg) = icon {
-                    if !battery_mode.should_draw_text() {
+                    if !draw_text {
                         width = DEFAULT_ICON_SIZE as f64;
                     } else {
                         width += DEFAULT_ICON_SIZE as f64;
@@ -830,7 +921,7 @@ impl Button {
                         tint,
                     );
                 }
-                if battery_mode.should_draw_text() {
+                if draw_text {
                     c.move_to(
                         button_left_edge
                             + (button_width as f64 / 2.0 - width / 2.0 + text_offset as f64)
@@ -882,9 +973,12 @@ impl Button {
                     c.stroke().unwrap();
                     c.restore().unwrap();
                 }
-                let text = match graph.history.back() {
-                    Some(v) => format!("{} {:.0}%", graph.kind.label(), v * 100.0),
-                    None => graph.kind.label().to_string(),
+                let text = match (graph.history.back(), graph.used_kib) {
+                    (Some(_), Some(kib)) if graph.show_absolute && graph.kind == GraphKind::Memory => {
+                        format!("{} {}", graph.kind.label(), format_memory(kib))
+                    }
+                    (Some(v), _) => format!("{} {:.0}%", graph.kind.label(), v * 100.0),
+                    (None, _) => graph.kind.label().to_string(),
                 };
                 c.set_source_rgb(text_color.0, text_color.1, text_color.2);
                 c.set_font_size(GRAPH_FONT_SIZE);
@@ -967,7 +1061,7 @@ impl Button {
     /// `rgb` the background in every other case
     fn set_background_color(&self, c: &Context, level: f64, rgb: Rgb) {
         let (r, g, b) = rgb;
-        if let ButtonImage::Battery(battery, _, _) = &self.image {
+        if let ButtonImage::Battery(battery, _, _, _) = &self.image {
             let (_, state) = get_battery_state(battery);
             match state {
                 BatteryState::NotCharging => c.set_source_rgb(r, g, b),
@@ -1468,7 +1562,7 @@ fn real_main(drm: &mut DrmBackend) {
         }
         if layers[active_layer].displays_battery {
             for button in &mut layers[active_layer].buttons {
-                if let ButtonImage::Battery(_, _, _) = button.1.image {
+                if let ButtonImage::Battery(..) = button.1.image {
                     button.1.changed = true;
                 }
             }
@@ -1603,6 +1697,20 @@ fn real_main(drm: &mut DrmBackend) {
                                 }
                                 button.changed = true;
                             }
+                            // still on the button when the finger lifts: a tap
+                            if button.active {
+                                match &mut button.image {
+                                    ButtonImage::Graph(graph) if graph.kind == GraphKind::Memory => {
+                                        graph.show_absolute = !graph.show_absolute;
+                                        button.changed = true;
+                                    }
+                                    ButtonImage::Battery(_, _, _, show_power) => {
+                                        *show_power = !*show_power;
+                                        button.changed = true;
+                                    }
+                                    _ => {}
+                                }
+                            }
                             button.set_active(&mut uinput, false);
                         }
                         _ => {}
@@ -1665,6 +1773,19 @@ mod tests {
     }
 
     #[test]
+    fn memory_formats() {
+        assert_eq!(format_memory(5.2 * 1024.0 * 1024.0), "5.2 GB");
+        assert_eq!(format_memory(12.4 * 1024.0 * 1024.0), "12 GB");
+        assert_eq!(format_memory(800.0 * 1024.0), "800 MB");
+    }
+
+    #[test]
+    fn power_formats() {
+        assert_eq!(format_power(9.64), "9.6 W");
+        assert_eq!(format_power(21.8), "22 W");
+    }
+
+    #[test]
     fn colors_parse() {
         assert_eq!(parse_color("#ff0000"), Some((1.0, 0.0, 0.0)));
         assert_eq!(parse_color("#0f0"), Some((0.0, 1.0, 0.0)));
@@ -1672,6 +1793,103 @@ mod tests {
         assert_eq!(parse_color("#12345"), None);
         assert_eq!(parse_color("red"), None);
         assert_eq!(parse_color("#ggg"), None);
+    }
+
+    /// Draws `keys` the way the Touch Bar shows them and saves a landscape PNG
+    fn render_landscape(keys: &str, setup: impl Fn(&mut Button), path: &str) {
+        let layer: Layer = toml::from_str(keys).unwrap();
+        let mut layer = FunctionLayer::with_config(layer.keys);
+        for (_, button) in layer.buttons.iter_mut() {
+            setup(button);
+        }
+        let config = Config {
+            show_button_outlines: true,
+            enable_pixel_shift: false,
+            font_face: config::load_font(":bold"),
+            adaptive_brightness: true,
+            active_brightness: 128,
+            double_press_switch_layers: 0,
+            button_color: (0.2, 0.2, 0.2),
+            button_active_color: (0.4, 0.4, 0.4),
+            text_color: None,
+        };
+        let (width, height) = (2008, 60);
+        // the Touch Bar's framebuffer is portrait; turn it for a picture
+        let portrait = ImageSurface::create(Format::ARgb32, height, width).unwrap();
+        layer.draw(&config, width, height, &portrait, (0.0, 0.0), true);
+        let landscape = ImageSurface::create(Format::ARgb32, width, height).unwrap();
+        let c = Context::new(&landscape).unwrap();
+        c.translate(0.0, height as f64);
+        c.rotate((-90.0f64).to_radians());
+        c.set_source_surface(&portrait, 0.0, 0.0).unwrap();
+        c.paint().unwrap();
+        drop(c);
+        let mut file = File::create(path).unwrap();
+        landscape.write_to_png(&mut file).unwrap();
+    }
+
+    /// Screenshots for the README, in docs/. The battery and the brightness are this
+    /// machine's at the time of the run, the graphs and the volume are made up.
+    /// Run with: cargo test --release screenshots -- --ignored
+    #[test]
+    #[ignore]
+    fn screenshots() {
+        const KEYS: &str = r##"Keys = [
+            { Slider = "brightness", Stretch = 3 },
+            { Icon = "backlight_low",   Action = "IllumDown" },
+            { Icon = "backlight_high",  Action = "IllumUp" },
+            { Icon = "fast_rewind",     Action = "PreviousSong" },
+            { Icon = "play_pause",      Action = "PlayPause" },
+            { Icon = "fast_forward",    Action = "NextSong" },
+            { Icon = "volume_off",      Action = "Mute" },
+            { Slider = "volume",        Stretch = 3 },
+            { Graph = "cpu",            Stretch = 2 },
+            { Graph = "memory",         Stretch = 2 },
+            { Battery = "both", Action = "Battery", Stretch = 2 },
+        ]"##;
+        let fill = |graph: &mut GraphState| {
+            graph.history.clear();
+            let offset = if graph.kind == GraphKind::Cpu { 0.0 } else { 9.0 };
+            for n in 0..GRAPH_HISTORY_LEN {
+                let x = n as f64 + offset;
+                let v = match graph.kind {
+                    GraphKind::Cpu => 0.25 + 0.2 * (x / 4.0).sin() + 0.1 * (x / 1.3).sin(),
+                    GraphKind::Memory => 0.62 + 0.04 * (x / 9.0).sin(),
+                };
+                graph.history.push_back(v);
+            }
+            graph.used_kib = Some(9.8 * 1024.0 * 1024.0);
+        };
+        std::fs::create_dir_all("docs").unwrap();
+        render_landscape(
+            KEYS,
+            |button| match &mut button.image {
+                ButtonImage::Graph(graph) => fill(graph),
+                ButtonImage::Slider(slider) if slider.kind == SliderKind::Volume => {
+                    slider.level = Some(0.45);
+                }
+                _ => {}
+            },
+            "docs/touchbar.png",
+        );
+        render_landscape(
+            KEYS,
+            |button| match &mut button.image {
+                ButtonImage::Graph(graph) => {
+                    fill(graph);
+                    graph.show_absolute = true;
+                }
+                ButtonImage::Battery(_, _, _, show_power) => *show_power = true,
+                ButtonImage::Slider(slider) if slider.kind == SliderKind::Volume => {
+                    slider.level = Some(0.65);
+                    // the volume slider spans about 1012-1301 in this layout
+                    slider.touch_start(1200.0);
+                    button.active = true;
+                }
+                _ => {}
+            },
+            "docs/touchbar-tapped.png",
+        );
     }
 
     /// Draws a layer with every button type into target/preview.png (rotated like the
@@ -1696,6 +1914,10 @@ mod tests {
         for (i, (_, button)) in layer.buttons.iter_mut().enumerate() {
             match &mut button.image {
                 ButtonImage::Graph(graph) => {
+                    if graph.kind == GraphKind::Memory {
+                        graph.used_kib = Some(5.2 * 1024.0 * 1024.0);
+                        graph.show_absolute = true;
+                    }
                     graph.history.clear();
                     for n in 0..GRAPH_HISTORY_LEN {
                         let v = 0.5 + 0.4 * ((n + i * 7) as f64 / 5.0).sin();
