@@ -141,12 +141,14 @@ PrimaryLayerKeys = [
     # 2. On Apple Silicon Macs:
     # Get the value reported by the SMC in /sys/class/power_supply.
     # Button will turn green if battery is charging, and red if charge is <10% and is not charging.
+    # A tap switches the text to what the whole machine draws right now, in watts (Better Touchbar).
 
     # Example of a Graph (local fork addition):
     # { Graph = "cpu", Stretch = 2 }
     # { Graph = "memory", Stretch = 2 }
     # Draws a usage history graph (one sample every 2 s, last 2 minutes)
     # with the current percentage on top. Accepted values: cpu, memory.
+    # A tap on a memory graph switches between percent and the amount in use.
     # Example of a Slider (Better Touchbar addition):
     # { Slider = "volume", Stretch = 3 }
     # { Slider = "brightness", Stretch = 3 }

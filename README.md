@@ -7,15 +7,36 @@ Better Touchbar is an independent project. It is not affiliated with or endorsed
 tiny-dfr authors. Parts of it are written with the help of an AI assistant (Claude), so please report
 problems with it here and not to tiny-dfr.
 
+![The Touch Bar with brightness and volume sliders, media keys, CPU and memory graphs and the battery](docs/touchbar.png)
+
+After a tap on the memory graph and the battery, and with a finger on the volume slider:
+
+![The same Touch Bar showing memory in use in GB, the power draw in watts, and the volume slider being dragged](docs/touchbar-tapped.png)
+
 ## What it adds to tiny-dfr
 
 - **CPU and memory graphs.** A button that draws a usage history graph (one sample every 2 seconds,
-  the last 2 minutes) with the current percentage on top:
+  the last 2 minutes) with the current percentage on top. A tap on the memory graph switches
+  between percent and the amount in use (`RAM 5.2 GB`):
 
   ```toml
   { Graph = "cpu",    Stretch = 2 },
   { Graph = "memory", Stretch = 2 },
   ```
+
+- **Power draw on the battery button.** A tap on it switches between the charge and what the whole
+  machine draws right now (`9.6 W`). On the charger that is the charger's input minus what goes
+  into the battery. The battery button also no longer picks the battery of a connected mouse or
+  keyboard.
+
+  These numbers can differ from a desktop's battery widget, and both are right:
+
+  - The **percentage** is the one the Mac's battery controller reports (the kernel's `capacity`),
+    the same one macOS shows. UPower, and widgets built on it, work it out themselves as the energy
+    left over the full capacity, which is often a point lower.
+  - The **watts** are what the whole machine uses. A widget built on UPower shows the power going
+    into or out of the battery instead. On battery the two are the same; on the charger the widget
+    shows how fast the battery charges, and the Touch Bar shows what the Mac uses besides that.
 
 - **Volume and brightness sliders.** Slide a finger along the button, or tap its left or right half
   for one step. A slider sends the ordinary volume or brightness keys (one press per 12 px of finger
@@ -44,7 +65,8 @@ problems with it here and not to tiny-dfr.
   ```
 
 `cargo test` draws a bar with every button type into `target/preview.png`, to look at a change
-without the hardware.
+without the hardware. `cargo test --release screenshots -- --ignored` redraws the pictures above in
+`docs/` (graphs and volume are made up there; the battery and brightness are the machine's own).
 
 Everything else works as in tiny-dfr. The program, the systemd service and the config paths keep the
 `tiny-dfr` name (`/usr/bin/tiny-dfr`, `/etc/tiny-dfr/config.toml`), so this is a drop-in replacement
