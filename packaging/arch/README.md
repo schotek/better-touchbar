@@ -1,35 +1,74 @@
 # Arch package
 
-`PKGBUILD` builds `better-touchbar` for Arch Linux ARM (Asahi) and x86_64 (T2 Macs), so for
-Omarchy too. It replaces the `tiny-dfr` package (same program, service and config paths) and adds
-`tiny-dfr-config`, the polkit files and the Omarchy plugin.
+`PKGBUILD` builds `better-touchbar` for Arch Linux ARM (Asahi) and x86_64 (T2 Macs), and so for
+Omarchy. It replaces the `tiny-dfr` package (same program, service and configuration paths) and
+adds `tiny-dfr-config`, the polkit files and the Omarchy plugin.
+
+## Building and installing
+
+Needs `base-devel`, `git` and `cargo` (or `rust`).
 
 ```sh
 cd packaging/arch
-makepkg -si                                            # from GitHub's main
-BETTER_TOUCHBAR_SOURCE="git+file://$PWD/../.." makepkg -si   # from this checkout's HEAD branch
+makepkg -si
 ```
 
-The second line builds the branch checked out in this repository; add `#branch=<name>` to the
-source for another one.
+That builds GitHub's `main`. To build this checkout instead (its checked-out branch, committed
+changes only; add `#branch=<name>` for another branch):
+
+```sh
+BETTER_TOUCHBAR_SOURCE="git+file://$PWD/../.." makepkg -si
+```
+
+`makepkg -s` builds without installing; `sudo pacman -U better-touchbar-*.pkg.tar.*` installs the
+result, on this machine or another one of the same architecture.
 
 After installing:
 
 ```sh
+sudo systemctl start tiny-dfr.service                   # or reboot: udev starts it with the Touch Bar
 systemctl --user enable --now tiny-dfr-volume.service   # volume level on the slider
-better-touchbar-omarchy                                 # Touch Bar settings in the Omarchy bar
+better-touchbar-omarchy                                 # on Omarchy: settings in the bar
 ```
 
-udev starts `tiny-dfr` when the Touch Bar appears, so it runs after a reboot (or
-`sudo systemctl start tiny-dfr.service` now). `better-touchbar-omarchy` links the plugin from
-`/usr/share/better-touchbar` into `~/.config/omarchy/plugins`, so an upgrade of the package reaches
-it at the next start of the shell; `better-touchbar-omarchy --remove` takes it out again.
+`/etc/tiny-dfr/config.toml` is not part of the package: an existing one stays as it is, and
+without one the defaults in `/usr/share/tiny-dfr/config.toml` apply.
 
-`/etc/tiny-dfr/config.toml` is not part of the package and stays as it is.
+## Updating
+
+Run `makepkg -si` again: it builds the newest `main`, and the version (`0.3.8.r<commits>.g<hash>`)
+goes up with every commit. The upgrade restarts `tiny-dfr`; run `omarchy-restart-shell` for the new
+plugin.
+
+## Removing
+
+```sh
+better-touchbar-omarchy --remove   # as each user who added the plugin
+sudo pacman -R better-touchbar
+```
+
+`/etc/tiny-dfr/config.toml` stays; delete it by hand if it is not wanted.
+
+## What goes where
+
+| Path | What |
+|------|------|
+| `/usr/bin/tiny-dfr` | the daemon |
+| `/usr/bin/tiny-dfr-config` | reads and safely changes the configuration |
+| `/usr/bin/tiny-dfr-volume` | publishes the volume level for the slider (user service) |
+| `/usr/bin/better-touchbar-omarchy` | adds the plugin to a user's Omarchy shell |
+| `/usr/share/tiny-dfr/` | icons and the default `config.toml` |
+| `/usr/lib/systemd/system/tiny-dfr.service` | the daemon's service, started by udev |
+| `/usr/lib/systemd/system/systemd-backlight@…` | masks systemd's handling of the Touch Bar backlight |
+| `/usr/lib/systemd/user/tiny-dfr-volume.service` | the volume helper's service |
+| `/usr/lib/udev/rules.d/99-touchbar-*.rules` | finds the Touch Bar and starts the daemon |
+| `/usr/lib/tmpfiles.d/tiny-dfr.conf` | creates `/run/tiny-dfr` for the volume level |
+| `/usr/share/polkit-1/` | lets `wheel` run `tiny-dfr-config` without a password |
+| `/usr/share/better-touchbar/omarchy/` | the Omarchy plugin |
 
 ## Coming from a manual install
 
-Files copied by hand (`omarchy/install.sh`, or `install` from the README) belong to no package,
+Files copied by hand (`omarchy/install.sh`, or the table in the main README) belong to no package,
 and pacman refuses to overwrite them. Let it take them over, then remove the copies in `/etc`,
 which would otherwise win over the package's files in `/usr/lib`:
 
@@ -40,4 +79,8 @@ sudo rm -f /etc/systemd/system/tiny-dfr.service /etc/systemd/user/tiny-dfr-volum
     /etc/udev/rules.d/99-touchbar-seat.rules /etc/udev/rules.d/99-touchbar-tiny-dfr.rules \
     /etc/tmpfiles.d/tiny-dfr.conf
 sudo systemctl daemon-reload && sudo udevadm control --reload
+better-touchbar-omarchy    # replaces a copied plugin with the package's
 ```
+
+`/etc/tiny-dfr/config.toml` is yours and stays. From the `tiny-dfr` package instead, plain
+`sudo pacman -U better-touchbar-*.pkg.tar.*` replaces it.
