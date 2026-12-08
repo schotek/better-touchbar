@@ -90,6 +90,9 @@ and an existing configuration keeps working.
 cargo build --release
 ```
 
+On Arch Linux (Asahi, Omarchy) [packaging/arch](packaging/arch/README.md) builds a package with
+everything installed.
+
 The binaries are `target/release/tiny-dfr` and `target/release/tiny-dfr-config`. The files in `etc/`
 and `share/` go to `/etc` and `/usr/share`.
 

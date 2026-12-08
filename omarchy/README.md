@@ -30,6 +30,14 @@ off removes the three keys again.
 
 ## Install
 
+With the Arch package (see [packaging/arch](../packaging/arch/README.md)):
+
+```sh
+better-touchbar-omarchy
+```
+
+From this checkout, while working on it:
+
 ```sh
 omarchy/install.sh
 ```
