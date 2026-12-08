@@ -79,6 +79,7 @@ sudo rm -f /etc/systemd/system/tiny-dfr.service /etc/systemd/user/tiny-dfr-volum
     /etc/udev/rules.d/99-touchbar-seat.rules /etc/udev/rules.d/99-touchbar-tiny-dfr.rules \
     /etc/tmpfiles.d/tiny-dfr.conf
 sudo systemctl daemon-reload && sudo udevadm control --reload
+systemctl --user reenable tiny-dfr-volume.service   # its link pointed to the removed copy
 better-touchbar-omarchy    # replaces a copied plugin with the package's
 ```
 
