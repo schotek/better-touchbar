@@ -4,6 +4,17 @@
 Omarchy. It replaces the `tiny-dfr` package (same program, service and configuration paths) and
 adds `tiny-dfr-config`, the polkit files and the Omarchy plugin.
 
+## Installing a release
+
+Each [release](https://github.com/schotek/better-touchbar/releases) has a package for both
+architectures: `aarch64` for Apple Silicon Macs (Asahi), `x86_64` for Intel Macs with a T2 chip.
+
+```sh
+sudo pacman -U better-touchbar-<version>-<arch>.pkg.tar.*
+```
+
+The packages are not signed; pacman installs a local file without a signature.
+
 ## Building and installing
 
 Needs `base-devel`, `git` and `cargo` (or `rust`).
@@ -33,6 +44,12 @@ better-touchbar-omarchy                                 # on Omarchy: settings i
 
 `/etc/tiny-dfr/config.toml` is not part of the package: an existing one stays as it is, and
 without one the defaults in `/usr/share/tiny-dfr/config.toml` apply.
+
+A release, for example `v0.4.0`, builds with its plain version as the package version:
+
+```sh
+BETTER_TOUCHBAR_SOURCE="git+https://github.com/schotek/better-touchbar.git#tag=v0.4.0" makepkg -si
+```
 
 ## Updating
 
@@ -85,3 +102,17 @@ better-touchbar-omarchy    # replaces a copied plugin with the package's
 
 `/etc/tiny-dfr/config.toml` is yours and stays. From the `tiny-dfr` package instead, plain
 `sudo pacman -U better-touchbar-*.pkg.tar.*` replaces it.
+
+## Making a release
+
+1. Set the new version in `Cargo.toml` (and `pkgver` in the `PKGBUILD`), run `cargo build` so
+   `Cargo.lock` follows, and merge that to `main`.
+2. Tag `main` and push the tag:
+   `git tag -a v0.4.0 -m "Better Touchbar 0.4.0" && git push origin v0.4.0`
+3. Build the aarch64 package on an Apple Silicon Mac from that tag:
+   `BETTER_TOUCHBAR_SOURCE="git+file://$PWD/../..#tag=v0.4.0" makepkg -f`
+4. Publish the release with it:
+   `gh release create v0.4.0 better-touchbar-0.4.0-1-aarch64.pkg.tar.* --title "Better Touchbar 0.4.0" --notes-file notes.md`
+5. Publishing starts `.github/workflows/release.yml`, which builds the x86_64 package in an Arch
+   Linux container and attaches it to the release. It can also be started by hand for a tag
+   (*Actions › Release packages › Run workflow*).

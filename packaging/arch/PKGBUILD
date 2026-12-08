@@ -1,10 +1,11 @@
 # Better Touchbar: the Touch Bar daemon (a fork of tiny-dfr) with its
 # settings helper and the Omarchy shell plugin.
 #
-# Build from GitHub:            makepkg -si
+# Build from GitHub's main:     makepkg -si
 # Build this checkout instead:  BETTER_TOUCHBAR_SOURCE="git+file://$PWD/../.." makepkg -si
+# Build a release:              BETTER_TOUCHBAR_SOURCE="git+https://github.com/schotek/better-touchbar.git#tag=v0.4.0" makepkg -si
 pkgname=better-touchbar
-pkgver=0.3.8
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Touch Bar daemon for Linux on Macs (tiny-dfr fork) with settings for Omarchy"
 arch=('aarch64' 'x86_64')
@@ -25,7 +26,12 @@ pkgver() {
   cd "$pkgname"
   local version
   version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
-  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  # A release tag gives the plain version; anything else counts commits.
+  if [ "$(git describe --exact-match --tags HEAD 2>/dev/null)" = "v$version" ]; then
+    printf '%s' "$version"
+  else
+    printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  fi
 }
 
 prepare() {
