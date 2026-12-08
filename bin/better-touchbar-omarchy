@@ -1,0 +1,49 @@
+#!/bin/sh
+# Puts the Touch Bar settings plugin into the Omarchy shell of the user who
+# runs it: links it into ~/.config/omarchy/plugins and puts its icon on the
+# right of the bar. Run it once after installing the package; upgrades of
+# the package then reach the plugin through the link.
+#
+#   better-touchbar-omarchy           link the installed plugin
+#   better-touchbar-omarchy <dir>     copy the plugin from <dir> instead (development)
+#   better-touchbar-omarchy --remove  take it out of the bar and the plugins folder
+set -eu
+
+id=schotek.touchbar
+installed=/usr/share/better-touchbar/omarchy/$id
+target="$HOME/.config/omarchy/plugins/$id"
+
+command -v omarchy >/dev/null || { echo "Omarchy is not installed." >&2; exit 1; }
+
+restart_shell() {
+    # The shell picks up a new plugin by itself, but does not always swap a
+    # running one for changed code.
+    omarchy-restart-shell >/dev/null 2>&1 || true
+}
+
+if [ "${1:-}" = --remove ]; then
+    omarchy plugin remove "$id" --yes >/dev/null 2>&1 || rm -rf "$target"
+    restart_shell
+    echo "Removed the Touch Bar plugin."
+    exit 0
+fi
+
+updating=false
+[ -e "$target" ] || [ -L "$target" ] && updating=true
+mkdir -p "$(dirname "$target")"
+rm -rf "$target"
+
+if [ -n "${1:-}" ]; then
+    cp -r "$1" "$target"
+else
+    [ -d "$installed" ] || { echo "$installed is missing; is better-touchbar installed?" >&2; exit 1; }
+    ln -s "$installed" "$target"
+fi
+
+if ! grep -q "\"$id\"" "$HOME/.config/omarchy/shell.json" 2>/dev/null; then
+    # Give the shell a moment to find the plugin before placing it.
+    sleep 1
+    omarchy bar put "$id" --section right
+fi
+$updating && restart_shell
+echo "The Touch Bar icon is on the right of the bar."

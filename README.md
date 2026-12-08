@@ -48,9 +48,8 @@ After a tap on the memory graph and the battery, and with a finger on the volume
   ```
 
   The daemon is a system service and cannot see a session's audio, so the volume level comes from
-  a small helper in the session. Install `bin/tiny-dfr-volume` to `/usr/bin`, the files in
-  `etc/tmpfiles.d` and `etc/systemd/user`, then run `systemctl --user enable --now tiny-dfr-volume`.
-  It needs `wpctl` and `pactl` (PipeWire). Without it the slider works, it just shows no level.
+  a small helper in the session: `systemctl --user enable --now tiny-dfr-volume`. It needs `wpctl`
+  and `pactl` (PipeWire). Without it the slider works, it just shows no level.
 
 - **Colors.** `ButtonColor`, `ButtonActiveColor` and `TextColor` set the colors of the whole bar
   (`"#rrggbb"`); with `TextColor` set, icons are drawn in that color too. A single button can have
@@ -67,34 +66,94 @@ After a tap on the memory graph and the battery, and with a finger on the volume
 - **Settings in Omarchy.** A bar icon with the everyday settings and a layout editor for the
   buttons, for the [Omarchy](https://omarchy.org) shell. See [omarchy/README.md](omarchy/README.md).
   It changes the configuration through `tiny-dfr-config`, a small helper that a settings UI of any
-  desktop can use:
-
-  ```sh
-  tiny-dfr-config get                                  # the merged configuration, as JSON
-  pkexec tiny-dfr-config set '{"MediaLayerDefault": true}'   # null removes a key
-  ```
-
-  `set` refuses anything the daemon could not load, and keeps the file's comments.
-
-`cargo test` draws a bar with every button type into `target/preview.png`, to look at a change
-without the hardware. `cargo test --release screenshots -- --ignored` redraws the pictures above in
-`docs/` (graphs and volume are made up there; the battery and brightness are the machine's own).
+  desktop can use (see [Configuring](#configuring)).
 
 Everything else works as in tiny-dfr. The program, the systemd service and the config paths keep the
 `tiny-dfr` name (`/usr/bin/tiny-dfr`, `/etc/tiny-dfr/config.toml`), so this is a drop-in replacement
 and an existing configuration keeps working.
 
-## Building
+## Installing
+
+### Arch Linux (Asahi, Omarchy)
+
+```sh
+git clone https://github.com/schotek/better-touchbar.git
+cd better-touchbar/packaging/arch
+makepkg -si
+```
+
+The package replaces `tiny-dfr`. udev starts the daemon when the Touch Bar appears, so reboot or run
+`sudo systemctl start tiny-dfr.service`. Then, as your user:
+
+```sh
+systemctl --user enable --now tiny-dfr-volume.service   # volume level on the volume slider
+better-touchbar-omarchy                                 # on Omarchy: Touch Bar settings in the bar
+```
+
+Coming from `tiny-dfr` installed by hand, see
+[packaging/arch/README.md](packaging/arch/README.md#coming-from-a-manual-install) first; updating,
+removing and what goes where are there too.
+
+### Other distributions
+
+Build it (needs Rust, and the libraries under [Dependencies](#dependencies)):
 
 ```sh
 cargo build --release
 ```
 
-The binaries are `target/release/tiny-dfr` and `target/release/tiny-dfr-config`. The files in `etc/`
-and `share/` go to `/etc` and `/usr/share`.
+and install the files where the package puts them:
+
+| From | To |
+|------|----|
+| `target/release/tiny-dfr`, `target/release/tiny-dfr-config`, `bin/tiny-dfr-volume` | `/usr/bin/` |
+| `share/tiny-dfr/*` (icons, default configuration) | `/usr/share/tiny-dfr/` |
+| `share/polkit-1/actions/*`, `share/polkit-1/rules.d/*` | `/usr/share/polkit-1/actions/`, `/usr/share/polkit-1/rules.d/` |
+| `etc/systemd/system/*` | `/usr/lib/systemd/system/` |
+| `etc/systemd/user/*` | `/usr/lib/systemd/user/` |
+| `etc/udev/rules.d/*` | `/usr/lib/udev/rules.d/` |
+| `etc/tmpfiles.d/tiny-dfr.conf` | `/usr/lib/tmpfiles.d/` |
+
+then `sudo systemd-tmpfiles --create tiny-dfr.conf`, `sudo udevadm control --reload` and reboot.
+
+## Configuring
+
+`/usr/share/tiny-dfr/config.toml` holds the defaults and documents every key; do not edit it.
+Copy the keys you want to change to `/etc/tiny-dfr/config.toml`, which wins over it, for example
+with `sudoedit /etc/tiny-dfr/config.toml`. The daemon reloads the file when it is written to; an
+editor that saves by replacing the file is not noticed, so restart the daemon after one. A configuration the daemon
+cannot load (an icon that does not exist, a bad time format, an empty layer) makes it crash, so
+check its log with `journalctl -u tiny-dfr` after an edit by hand.
+
+`tiny-dfr-config` changes the file safely and is what the Omarchy settings use:
+
+```sh
+tiny-dfr-config get                                         # the merged configuration, as JSON
+pkexec tiny-dfr-config set '{"MediaLayerDefault": true}'    # set keys; null removes one
+pkexec tiny-dfr-config restart                              # restart tiny-dfr.service
+```
+
+`set` takes the keys of `config.toml` as JSON, refuses anything the daemon could not load and keeps
+the rest of the file, comments included. Members of `wheel` may run it through `pkexec` without a
+password; anyone else is asked for an administrator's.
+
+## Development
+
+```sh
+cargo build --release
+cargo test
+```
+
+`cargo test` draws a bar with every button type into `target/preview.png`, to look at a change
+without the hardware. `cargo test --release screenshots -- --ignored` redraws the pictures above in
+`docs/` (graphs and volume are made up there; the battery and brightness are the machine's own).
+`omarchy/install.sh` installs this checkout over the system and copies the Omarchy plugin, see
+[omarchy/README.md](omarchy/README.md#developing).
 
 ## Dependencies
-cairo, libinput, freetype, fontconfig, librsvg 2.59 or later, uinput enabled in kernel config
+
+cairo, libinput, freetype, fontconfig, librsvg 2.59 or later, systemd (libudev), polkit, and uinput
+enabled in the kernel config. The volume level needs PipeWire (`wpctl`, `pactl`).
 
 ## License
 
