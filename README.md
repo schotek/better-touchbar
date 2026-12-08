@@ -65,6 +65,9 @@ After a tap on the memory graph and the battery, and with a finger on the volume
 
 - **Settings in Omarchy.** A bar icon with the everyday settings and a layout editor for the
   buttons, for the [Omarchy](https://omarchy.org) shell. See [omarchy/README.md](omarchy/README.md).
+
+  <img src="docs/omarchy-card.png" alt="The Touch Bar card in the Omarchy bar: a picture of the Touch Bar, the default layer, switches for button backgrounds, brightness and pixel shift, the maximum brightness, colors from the theme, and buttons to edit the layout and restart" width="300"> <img src="docs/omarchy-editor.png" alt="The layout editor: the Touch Bar with the brightness slider selected, a list of button types to add, and the selected button's type, source, width and color" width="520">
+
   It changes the configuration through `tiny-dfr-config`, a small helper that a settings UI of any
   desktop can use (see [Configuring](#configuring)).
 

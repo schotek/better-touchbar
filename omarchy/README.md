@@ -3,6 +3,10 @@
 A plugin for the [Omarchy](https://omarchy.org) shell: a Touch Bar icon in the bar whose card
 changes the everyday settings at once and opens a layout editor for the buttons.
 
+<img src="../docs/omarchy-card.png" alt="The Touch Bar card: a picture of the Touch Bar, the default layer, switches for button backgrounds, brightness and pixel shift, the maximum brightness, colors from the theme, and buttons to edit the layout and restart" width="300">
+
+![The layout editor: the Touch Bar with the brightness slider selected, a list of button types to add, and the selected button's type, source, width and color](../docs/omarchy-editor.png)
+
 ## Install
 
 With the Arch package (see [packaging/arch](../packaging/arch/README.md)), as your user:

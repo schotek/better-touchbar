@@ -522,6 +522,7 @@ Panel {
           SettingRow {
             label: (root.ready && root.config.AdaptiveBrightness !== false ? strings.t("setting.maxBrightness") : strings.t("setting.brightness"))
               + "  " + Commons.I18n.formatNumber(Math.round(brightness.liveValue / 2.55)) + "%"
+            labelShare: 0.53
             PanelSlider {
               id: brightness
               anchors.right: parent.right
@@ -951,13 +952,15 @@ Panel {
   // A label on the left and whatever control is put in it on the right.
   component SettingRow: Item {
     property string label: ""
+    // The share of the row the label may take; the control has the rest.
+    property real labelShare: 0.4
     width: parent ? parent.width : 0
     implicitHeight: Math.max(Style.spacing.controlHeight, rowLabel.implicitHeight)
     Text {
       id: rowLabel
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
-      width: parent.width * 0.4
+      width: parent.width * parent.labelShare
       textFormat: Text.PlainText
       elide: Text.ElideRight
       text: parent.label
