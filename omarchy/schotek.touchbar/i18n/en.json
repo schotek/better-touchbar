@@ -68,5 +68,7 @@
   "error.missing": "tiny-dfr-config is not installed. Install Better Touchbar's helper and polkit files (see omarchy/README.md).",
   "error.denied": "Not allowed to change the Touch Bar settings.",
   "error.write": "The settings could not be saved.",
-  "error.restart": "tiny-dfr could not be restarted."
+  "error.restart": "tiny-dfr could not be restarted.",
+  "about.name": "Better Touchbar %1",
+  "about.text": "Touch Bar daemon for Linux on Macs, based on tiny-dfr"
 }

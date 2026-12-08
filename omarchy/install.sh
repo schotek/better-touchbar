@@ -13,11 +13,18 @@ plugin_dir="$HOME/.config/omarchy/plugins/schotek.touchbar"
 install_plugin() {
     # A copy, not a link: the shell watches the plugins folder itself, and a
     # linked plugin's changes are not picked up.
+    updating=false
+    [ -d "$plugin_dir" ] && updating=true
     rm -rf "$plugin_dir"
     mkdir -p "$(dirname "$plugin_dir")"
     cp -r "$repo/omarchy/schotek.touchbar" "$plugin_dir"
     if ! grep -q '"schotek.touchbar"' "$HOME/.config/omarchy/shell.json" 2>/dev/null; then
         omarchy bar put schotek.touchbar --section right
+    fi
+    # The shell adds a new plugin by itself, but does not always swap a
+    # running one for its new code.
+    if $updating; then
+        omarchy-restart-shell >/dev/null 2>&1 || true
     fi
 }
 

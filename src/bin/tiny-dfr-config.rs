@@ -113,6 +113,7 @@ fn get() -> Result<()> {
         "config": serde_json::to_value(&cfg)?,
         "userKeys": user.keys().collect::<Vec<_>>(),
         "icons": icons(),
+        "version": env!("CARGO_PKG_VERSION"),
     });
     println!("{out}");
     Ok(())

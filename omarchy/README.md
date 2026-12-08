@@ -6,7 +6,8 @@ changes the everyday settings at once and opens a layout editor for the buttons.
 - **Card:** the default layer (media keys or F1–F12), button backgrounds, brightness following the
   screen, pixel shift, the maximum brightness, and colours that follow the Omarchy theme. A right
   click on the icon switches the default layer without opening anything. The icon turns to the
-  urgent colour when `tiny-dfr` is not running.
+  urgent colour when `tiny-dfr` is not running. At the bottom: the version and a link to this
+  project on GitHub.
 - **Layout editor:** both layers drawn as the Touch Bar shows them. Pick a button to change its
   type, label, icon, key, width and colour; add buttons after the selected one, move or remove
   them. Keys: ←/→ select, Ctrl+←/→ move, +/− width, Del remove, Ctrl+S save, Esc back.
@@ -36,4 +37,4 @@ omarchy/install.sh
 It builds the daemon and `tiny-dfr-config`, installs them to `/usr/bin` with the polkit files (with
 sudo), restarts `tiny-dfr` and copies the plugin to `~/.config/omarchy/plugins/schotek.touchbar`,
 putting it on the right of the bar. After changing the QML, `omarchy/install.sh plugin` copies only
-the plugin; the shell reloads it.
+the plugin and restarts the shell, which does not always pick up a changed plugin by itself.

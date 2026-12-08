@@ -68,5 +68,7 @@
   "error.missing": "Chybí tiny-dfr-config. Nainstaluj helper a polkit soubory Better Touchbaru (viz omarchy/README.md).",
   "error.denied": "Nastavení Touch Baru nelze změnit: chybí oprávnění.",
   "error.write": "Nastavení se nepodařilo uložit.",
-  "error.restart": "tiny-dfr se nepodařilo restartovat."
+  "error.restart": "tiny-dfr se nepodařilo restartovat.",
+  "about.name": "Better Touchbar %1",
+  "about.text": "Démon Touch Baru pro Linux na Macu, založený na tiny-dfr"
 }
