@@ -8,38 +8,13 @@ use nix::{
     errno::Errno,
     sys::inotify::{AddWatchFlags, InitFlags, Inotify, InotifyEvent, WatchDescriptor},
 };
-use serde::{
-    de::{self, Visitor},
-    Deserialize, Deserializer,
-};
-use std::{fmt, fs::read_to_string, os::fd::AsFd};
+use std::{fs::read_to_string, os::fd::AsFd};
 
-pub type Rgb = (f64, f64, f64);
+pub use crate::schema::{parse_color, ButtonConfig, Rgb};
+use crate::schema::ConfigProxy;
 
 const DEFAULT_BUTTON_COLOR: Rgb = (0.2, 0.2, 0.2);
 const DEFAULT_BUTTON_ACTIVE_COLOR: Rgb = (0.4, 0.4, 0.4);
-
-/// Parses "#rrggbb" or "#rgb". Anything else is reported and ignored.
-pub fn parse_color(value: &str) -> Option<Rgb> {
-    let hex = value.trim().trim_start_matches('#');
-    let digits = match hex.len() {
-        3 => hex.chars().flat_map(|ch| [ch, ch]).collect::<String>(),
-        6 => hex.to_string(),
-        _ => String::new(),
-    };
-    let parsed = u32::from_str_radix(&digits, 16).ok().filter(|_| digits.len() == 6);
-    match parsed {
-        Some(rgb) => Some((
-            ((rgb >> 16) & 0xff) as f64 / 255.0,
-            ((rgb >> 8) & 0xff) as f64 / 255.0,
-            (rgb & 0xff) as f64 / 255.0,
-        )),
-        None => {
-            println!("Invalid color {value:?}, expected #rrggbb or #rgb, ignoring it.");
-            None
-        }
-    }
-}
 
 const USER_CFG_PATH: &str = "/etc/tiny-dfr/config.toml";
 
@@ -54,70 +29,6 @@ pub struct Config {
     pub button_active_color: Rgb,
     // None keeps white text and the icons' own colors
     pub text_color: Option<Rgb>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct ConfigProxy {
-    media_layer_default: Option<bool>,
-    show_button_outlines: Option<bool>,
-    enable_pixel_shift: Option<bool>,
-    font_template: Option<String>,
-    adaptive_brightness: Option<bool>,
-    active_brightness: Option<u32>,
-    double_press_switch_layers: Option<u32>,
-    button_color: Option<String>,
-    button_active_color: Option<String>,
-    text_color: Option<String>,
-    primary_layer_keys: Option<Vec<ButtonConfig>>,
-    media_layer_keys: Option<Vec<ButtonConfig>>,
-}
-
-fn array_or_single<'de, D>(deserializer: D) -> Result<Vec<Key>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    struct ArrayOrSingle;
-
-    impl<'de> Visitor<'de> for ArrayOrSingle {
-        type Value = Vec<Key>;
-
-        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            f.write_str("string or array of strings")
-        }
-
-        fn visit_str<E: de::Error>(self, value: &str) -> Result<Vec<Key>, E> {
-            Ok(vec![Deserialize::deserialize(
-                de::value::BorrowedStrDeserializer::new(value),
-            )?])
-        }
-
-        fn visit_seq<A: de::SeqAccess<'de>>(self, seq: A) -> Result<Vec<Key>, A::Error> {
-            Deserialize::deserialize(de::value::SeqAccessDeserializer::new(seq))
-        }
-    }
-
-    deserializer.deserialize_any(ArrayOrSingle)
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct ButtonConfig {
-    #[serde(alias = "Svg")]
-    pub icon: Option<String>,
-    pub text: Option<String>,
-    pub theme: Option<String>,
-    pub time: Option<String>,
-    pub battery: Option<String>,
-    pub graph: Option<String>,
-    pub slider: Option<String>,
-    pub color: Option<String>,
-    pub locale: Option<String>,
-    #[serde(deserialize_with = "array_or_single", default)]
-    pub action: Vec<Key>,
-    pub stretch: Option<usize>,
-    pub icon_width: Option<i32>,
-    pub icon_height: Option<i32>,
 }
 
 pub(crate) fn load_font(name: &str) -> FontFace {
@@ -213,7 +124,9 @@ pub struct ConfigManager {
 }
 
 fn arm_inotify(inotify_fd: &Inotify) -> Option<WatchDescriptor> {
-    let flags = AddWatchFlags::IN_MOVED_TO | AddWatchFlags::IN_CLOSE | AddWatchFlags::IN_ONESHOT;
+    // Only a write reloads: IN_CLOSE also fired when something merely read the
+    // file, such as tiny-dfr-config showing the settings.
+    let flags = AddWatchFlags::IN_MOVED_TO | AddWatchFlags::IN_CLOSE_WRITE | AddWatchFlags::IN_ONESHOT;
     match inotify_fd.add_watch(USER_CFG_PATH, flags) {
         Ok(wd) => Some(wd),
         Err(Errno::ENOENT) => None,

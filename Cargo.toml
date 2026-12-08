@@ -15,6 +15,11 @@ repository = "https://github.com/schotek/better-touchbar.git"
 name = "tiny-dfr"
 path = "src/main.rs"
 
+# Reads and writes the configuration for a settings UI (see omarchy/).
+[[bin]]
+name = "tiny-dfr-config"
+path = "src/bin/tiny-dfr-config.rs"
+
 [dependencies]
 cairo-rs = { version = "0.22", default-features = false, features = ["freetype", "png"] }
 librsvg-rebind = "0.3"
@@ -28,6 +33,8 @@ nix = { version = "0.29", features = ["event", "signal", "inotify"] }
 privdrop = "0.5.3"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+toml_edit = "0.22"
+serde_json = { version = "1", features = ["preserve_order"] }
 rand = "0.8"
 freetype-rs = "0.38"
 freedesktop-icons = "0.4.0"

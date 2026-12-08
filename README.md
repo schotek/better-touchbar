@@ -64,6 +64,18 @@ After a tap on the memory graph and the battery, and with a finger on the volume
   { Graph = "memory", Stretch = 2, Color = "#ff9040" },
   ```
 
+- **Settings in Omarchy.** A bar icon with the everyday settings and a layout editor for the
+  buttons, for the [Omarchy](https://omarchy.org) shell. See [omarchy/README.md](omarchy/README.md).
+  It changes the configuration through `tiny-dfr-config`, a small helper that a settings UI of any
+  desktop can use:
+
+  ```sh
+  tiny-dfr-config get                                  # the merged configuration, as JSON
+  pkexec tiny-dfr-config set '{"MediaLayerDefault": true}'   # null removes a key
+  ```
+
+  `set` refuses anything the daemon could not load, and keeps the file's comments.
+
 `cargo test` draws a bar with every button type into `target/preview.png`, to look at a change
 without the hardware. `cargo test --release screenshots -- --ignored` redraws the pictures above in
 `docs/` (graphs and volume are made up there; the battery and brightness are the machine's own).
@@ -78,7 +90,8 @@ and an existing configuration keeps working.
 cargo build --release
 ```
 
-The binary is `target/release/tiny-dfr`. The files in `etc/` and `share/` go to `/etc` and `/usr/share`.
+The binaries are `target/release/tiny-dfr` and `target/release/tiny-dfr-config`. The files in `etc/`
+and `share/` go to `/etc` and `/usr/share`.
 
 ## Dependencies
 cairo, libinput, freetype, fontconfig, librsvg 2.59 or later, uinput enabled in kernel config
