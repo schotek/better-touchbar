@@ -119,7 +119,7 @@ fn get() -> Result<()> {
     Ok(())
 }
 
-fn check_button(b: &ButtonConfig, raw: &toml::Table, at: &str) -> Result<()> {
+fn check_button(b: &ButtonConfig, raw: &toml::Table, at: &str, icon_dirs: &[&str]) -> Result<()> {
     for key in raw.keys() {
         if !BUTTON_KEYS.contains(&key.as_str()) {
             bail!("{at}: unknown key {key}");
@@ -139,7 +139,7 @@ fn check_button(b: &ButtonConfig, raw: &toml::Table, at: &str) -> Result<()> {
         }
         // A Theme's icons are looked up by the daemon in XDG_DATA_DIRS.
         let exists = b.theme.is_some()
-            || ICON_DIRS.iter().any(|dir| {
+            || icon_dirs.iter().any(|dir| {
                 ["svg", "png"]
                     .iter()
                     .any(|ext| Path::new(&format!("{dir}/{icon}.{ext}")).exists())
@@ -172,8 +172,9 @@ fn check_button(b: &ButtonConfig, raw: &toml::Table, at: &str) -> Result<()> {
     Ok(())
 }
 
-/// Fails on anything the daemon would refuse or panic on.
-fn check(cfg: &toml::Table) -> Result<()> {
+/// Fails on anything the daemon would refuse or panic on. Icons are looked
+/// up in `icon_dirs`, the daemon's own (ICON_DIRS) outside of tests.
+fn check(cfg: &toml::Table, icon_dirs: &[&str]) -> Result<()> {
     let proxy = ConfigProxy::deserialize(toml::Value::Table(cfg.clone()))
         .map_err(|e| anyhow!("invalid configuration: {e}"))?;
     for (name, color) in [
@@ -207,7 +208,7 @@ fn check(cfg: &toml::Table) -> Result<()> {
             let raw = raw
                 .as_table()
                 .ok_or_else(|| anyhow!("{layer}[{i}] is not a table"))?;
-            check_button(button, raw, &format!("{layer}, button {}", i + 1))?;
+            check_button(button, raw, &format!("{layer}, button {}", i + 1), icon_dirs)?;
         }
     }
     Ok(())
@@ -302,7 +303,7 @@ fn set(patch: &str) -> Result<()> {
     };
     let new_text = apply(&text, &patch)?;
     let user: toml::Table = new_text.parse().context("the result is not valid TOML")?;
-    check(&merged(&user)?)?;
+    check(&merged(&user)?, &ICON_DIRS)?;
     if new_text == text {
         return Ok(());
     }
@@ -336,6 +337,10 @@ fn restart() -> Result<()> {
 mod tests {
     use super::*;
 
+    // The icons in this checkout, so the tests do not depend on an installed
+    // tiny-dfr (a clean build machine has none).
+    const SHIPPED_ICONS: [&str; 1] = ["share/tiny-dfr"];
+
     fn cfg(extra: &str) -> toml::Table {
         let mut base: toml::Table = fs::read_to_string("share/tiny-dfr/config.toml")
             .unwrap()
@@ -348,7 +353,7 @@ mod tests {
 
     #[test]
     fn shipped_config_passes() {
-        check(&cfg("")).unwrap();
+        check(&cfg(""), &SHIPPED_ICONS).unwrap();
     }
 
     #[test]
@@ -363,7 +368,7 @@ mod tests {
             r#"ButtonColor = "red""#,
             "ActiveBrightness = 300",
         ] {
-            assert!(check(&cfg(bad)).is_err(), "{bad} was accepted");
+            assert!(check(&cfg(bad), &SHIPPED_ICONS).is_err(), "{bad} was accepted");
         }
     }
 
