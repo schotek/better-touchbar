@@ -46,6 +46,7 @@ mod config;
 mod display;
 mod fonts;
 mod pixel_shift;
+mod schema;
 
 use crate::config::ConfigManager;
 use backlight::{display_brightness_fraction, find_display_backlight, BacklightManager};

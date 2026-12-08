@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "schotek.touchbar",
+  "name": "Touch Bar",
+  "version": "1.0.0",
+  "author": "schotek",
+  "description": "Settings and layout of the MacBook Touch Bar (Better Touchbar / tiny-dfr)",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "Panel.qml" },
+  "barWidget": {
+    "displayName": "Touch Bar",
+    "description": "Settings and layout of the MacBook Touch Bar",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
