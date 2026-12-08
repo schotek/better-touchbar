@@ -19,6 +19,8 @@ optdepends=('wireplumber: volume level on the volume slider (wpctl)'
 provides=('tiny-dfr')
 conflicts=('tiny-dfr')
 install=better-touchbar.install
+# No separate -debug package: releases attach only the package itself.
+options=('!debug')
 source=("$pkgname::${BETTER_TOUCHBAR_SOURCE:-git+https://github.com/schotek/better-touchbar.git#branch=main}")
 sha256sums=('SKIP')
 
