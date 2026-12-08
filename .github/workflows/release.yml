@@ -1,0 +1,51 @@
+# Builds the x86_64 Arch package (for Intel Macs with a T2 chip) when a
+# release is published, and attaches it to the release. The aarch64 package
+# (Apple Silicon, Asahi) is built on a Mac and attached by hand, see
+# packaging/arch/README.md.
+name: Release packages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build, e.g. v0.4.0
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  x86_64:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Install build tools
+        run: |
+          pacman -Syu --noconfirm --needed git rust github-cli \
+            cairo fontconfig freetype2 gcc-libs glibc libinput librsvg polkit systemd-libs
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Build the package
+        run: |
+          useradd -m builder
+          cp -r "$GITHUB_WORKSPACE" /home/builder/repo
+          chown -R builder: /home/builder/repo
+          cd /home/builder/repo/packaging/arch
+          su builder -c "git config --global --add safe.directory '*' &&
+            BETTER_TOUCHBAR_SOURCE='git+file:///home/builder/repo#tag=$TAG' makepkg --noconfirm"
+          ls -l *.pkg.tar.*
+
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd /home/builder/repo/packaging/arch
+          gh release upload "$TAG" better-touchbar-*-x86_64.pkg.tar.* --clobber --repo "$GITHUB_REPOSITORY"

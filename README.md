@@ -74,7 +74,24 @@ and an existing configuration keeps working.
 
 ## Installing
 
+It runs on Macs with a Touch Bar: Apple Silicon (M1, M2) under Asahi Linux, and Intel Macs with a T2
+chip under a [T2 Linux](https://t2linux.org) kernel.
+
 ### Arch Linux (Asahi, Omarchy)
+
+Download the package for your Mac from the
+[latest release](https://github.com/schotek/better-touchbar/releases/latest) and install it:
+
+| Mac | Package |
+|-----|---------|
+| Apple Silicon (Asahi) | `better-touchbar-<version>-aarch64.pkg.tar.*` |
+| Intel with T2 | `better-touchbar-<version>-x86_64.pkg.tar.*` |
+
+```sh
+sudo pacman -U better-touchbar-*.pkg.tar.*
+```
+
+or build it from source:
 
 ```sh
 git clone https://github.com/schotek/better-touchbar.git
