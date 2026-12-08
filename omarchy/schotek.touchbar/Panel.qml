@@ -30,6 +30,8 @@ Panel {
   property string writeError: ""
   property string serviceState: ""
   property bool helperMissing: false
+  property string version: ""
+  readonly property string projectUrl: "https://github.com/schotek/better-touchbar"
 
   // Set when a write fails, so following the theme does not retry it in a
   // loop; opening the panel again clears it.
@@ -252,6 +254,7 @@ Panel {
         root.helperMissing = false
         root.loadError = ""
         root.icons = data.icons || {}
+        root.version = String(data.version || "")
         root.config = data.config || {}
         root.syncThemeColors()
       } catch (e) {
@@ -598,6 +601,55 @@ Panel {
             opacity: 0.6
             font.pixelSize: Style.font.caption
             text: strings.t("hint.rightClick")
+          }
+
+          PanelSeparator { foreground: root.fg }
+
+          // About: what this is and where it lives.
+          Item {
+            width: parent.width
+            implicitHeight: Math.max(aboutText.implicitHeight, githubButton.implicitHeight)
+
+            Column {
+              id: aboutText
+              anchors.left: parent.left
+              anchors.right: githubButton.left
+              anchors.rightMargin: Style.space(8)
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(2)
+
+              PlainLabel {
+                width: parent.width
+                font.bold: true
+                font.pixelSize: Style.font.bodySmall
+                text: root.version !== "" ? strings.t("about.name").arg(root.version) : "Better Touchbar"
+              }
+              PlainLabel {
+                width: parent.width
+                opacity: 0.6
+                elide: Text.ElideNone
+                wrapMode: Text.Wrap
+                font.pixelSize: Style.font.caption
+                text: strings.t("about.text")
+              }
+            }
+
+            Button {
+              id: githubButton
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              text: "GitHub"
+              iconText: "\u{F02A4}"
+              tooltipText: root.projectUrl
+              foreground: root.fg
+              fontFamily: root.family
+              fontSize: Style.font.bodySmall
+              bordered: true
+              onClicked: {
+                Qt.openUrlExternally(root.projectUrl)
+                root.close()
+              }
+            }
           }
         }
 
