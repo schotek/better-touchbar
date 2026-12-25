@@ -1,0 +1,13 @@
+#!/bin/sh
+# Publishes the name of the desktop's monospace font for the Touch Bar's labels
+# (SystemFont in config.toml). The Touch Bar daemon is a system service and
+# cannot see the font settings in a home folder, so this runs in the session:
+# at login (tiny-dfr-font.service) and after a change (tiny-dfr-font.path).
+out=/run/tiny-dfr/font
+
+[ -d /run/tiny-dfr ] || { echo "/run/tiny-dfr is missing, is tmpfiles.d/tiny-dfr.conf installed?" >&2; exit 1; }
+# A new fonts.conf may be noticed before it is completely written.
+sleep 1
+family=$(fc-match -f '%{family[0]}' monospace) || exit 1
+[ -n "$family" ] || exit 1
+printf '%s\n' "$family" > "$out.$$" && mv -f "$out.$$" "$out"

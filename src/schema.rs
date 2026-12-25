@@ -38,6 +38,7 @@ pub struct ConfigProxy {
     pub show_button_outlines: Option<bool>,
     pub enable_pixel_shift: Option<bool>,
     pub font_template: Option<String>,
+    pub system_font: Option<bool>,
     pub adaptive_brightness: Option<bool>,
     pub active_brightness: Option<u32>,
     pub double_press_switch_layers: Option<u32>,

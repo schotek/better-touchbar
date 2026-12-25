@@ -77,25 +77,27 @@ const WHITE: Rgb = (1.0, 1.0, 1.0);
 // written by the tiny-dfr-volume helper in the user's session: "<0.0..1.0>[ muted]"
 const VOLUME_LEVEL_PATH: &str = "/run/tiny-dfr/volume";
 
-/// Volume published by the session helper, and whether the output is muted.
+/// What a helper in the user's session published in /run/tiny-dfr.
 /// The directory is writable by every user, so the file is treated as untrusted:
-/// regular files only, never blocking, a few bytes at most.
-fn read_volume_level() -> (Option<f64>, bool) {
+/// regular files only, never blocking, `limit` bytes at most.
+fn read_session_file(path: &str, limit: u64) -> Option<String> {
     use std::io::Read;
-    let read = || -> Option<String> {
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-            .open(VOLUME_LEVEL_PATH)
-            .ok()?;
-        if !file.metadata().ok()?.is_file() {
-            return None;
-        }
-        let mut text = String::new();
-        file.take(64).read_to_string(&mut text).ok()?;
-        Some(text)
-    };
-    let Some(text) = read() else {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(limit).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// Volume published by the session helper, and whether the output is muted.
+fn read_volume_level() -> (Option<f64>, bool) {
+    let Some(text) = read_session_file(VOLUME_LEVEL_PATH, 64) else {
         return (None, false);
     };
     let mut parts = text.split_whitespace();
@@ -1666,6 +1668,9 @@ fn real_main(drm: &mut DrmBackend) {
             active_layer = 0;
             needs_complete_redraw = true;
         }
+        if cfg_mgr.update_font(&mut cfg) {
+            needs_complete_redraw = true;
+        }
 
         let now = Local::now();
         let ms_left = if layers[active_layer].faster_refresh {
@@ -2052,7 +2057,8 @@ mod tests {
         let config = Config {
             show_button_outlines: true,
             enable_pixel_shift: false,
-            font_face: config::load_font(":bold"),
+            font_source: Default::default(),
+            font_face: config::load_font(&std::env::var("PREVIEW_FONT").unwrap_or(":bold".into())),
             adaptive_brightness: true,
             active_brightness: 128,
             double_press_switch_layers: 0,
@@ -2189,7 +2195,8 @@ mod tests {
         let config = Config {
             show_button_outlines: true,
             enable_pixel_shift: false,
-            font_face: config::load_font(":bold"),
+            font_source: Default::default(),
+            font_face: config::load_font(&std::env::var("PREVIEW_FONT").unwrap_or(":bold".into())),
             adaptive_brightness: true,
             active_brightness: 128,
             double_press_switch_layers: 0,

@@ -137,6 +137,13 @@ Panel {
     if (!on) write({ ButtonColor: null, ButtonActiveColor: null, TextColor: null })
   }
 
+  // The daemon cannot see the desktop's font; a helper in the session tells it.
+  function setSystemFont(on) {
+    fontProc.command = ["systemctl", "--user", on ? "enable" : "disable", "--now", "tiny-dfr-font.service", "tiny-dfr-font.path"]
+    fontProc.running = true
+    write({ SystemFont: on })
+  }
+
   function toggleDefaultLayer() {
     if (root.ready) write({ MediaLayerDefault: !root.mediaDefault })
   }
@@ -292,6 +299,11 @@ Panel {
       waitForEnd: true
       onStreamFinished: root.serviceState = String(text || "").trim()
     }
+  }
+
+  Process {
+    id: fontProc
+    onExited: function(code) { if (code !== 0) root.writeError = strings.t("error.font") }
   }
 
   Process {
@@ -545,6 +557,11 @@ Panel {
 
           PanelSeparator { foreground: root.fg }
 
+          ToggleRow {
+            label: strings.t("setting.systemFont")
+            checked: root.ready && root.config.SystemFont === true
+            onToggled: if (root.ready && !fontProc.running) root.setSystemFont(!checked)
+          }
           ToggleRow {
             label: strings.t("setting.themeColors")
             checked: root.themed

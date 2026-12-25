@@ -33,11 +33,12 @@ const USER_CFG_PATH: &str = "/etc/tiny-dfr/config.toml";
 const ICON_DIRS: [&str; 2] = ["/etc/tiny-dfr", "/usr/share/tiny-dfr"];
 
 /// The keys a settings UI may set, and so the only ones `set` accepts.
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 13] = [
     "MediaLayerDefault",
     "ShowButtonOutlines",
     "EnablePixelShift",
     "FontTemplate",
+    "SystemFont",
     "AdaptiveBrightness",
     "ActiveBrightness",
     "DoublePressSwitchLayers",

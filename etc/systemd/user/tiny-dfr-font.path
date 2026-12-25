@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch the desktop font for the Touch Bar's labels
+
+[Path]
+PathChanged=%h/.config/fontconfig/fonts.conf
+
+[Install]
+WantedBy=default.target

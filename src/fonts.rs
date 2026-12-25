@@ -98,6 +98,26 @@ impl Pattern {
             CStr::from_ptr(file_name).to_str().unwrap()
         }
     }
+    #[cfg(test)]
+    pub fn family(&self) -> Option<String> {
+        let name = CString::new("family").unwrap();
+        let mut value = ptr::null();
+        let res = unsafe { FcPatternGetString(self.pattern, name.as_ptr(), 0, &mut value) };
+        (res == FcResultMatch)
+            .then(|| unsafe { CStr::from_ptr(value) }.to_string_lossy().into_owned())
+    }
+    /// Whether one of the pattern's family names is `family`. A match for a
+    /// font that is not installed is some other font.
+    pub fn has_family(&self, family: &str) -> bool {
+        let name = CString::new("family").unwrap();
+        (0..)
+            .map_while(|n| unsafe {
+                let mut value = ptr::null();
+                let res = FcPatternGetString(self.pattern, name.as_ptr(), n, &mut value);
+                (res == FcResultMatch).then(|| CStr::from_ptr(value).to_string_lossy())
+            })
+            .any(|f| f.to_lowercase() == family.to_lowercase())
+    }
     pub fn get_font_index(&self) -> isize {
         let name = CString::new("index").unwrap();
         unsafe {

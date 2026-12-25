@@ -1,0 +1,9 @@
+[Unit]
+Description=Desktop font for the Touch Bar's labels
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/tiny-dfr-font
+
+[Install]
+WantedBy=default.target

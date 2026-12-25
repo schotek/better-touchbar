@@ -34,6 +34,12 @@ EnablePixelShift = false
 # https://www.freedesktop.org/software/fontconfig/fontconfig-user.html
 FontTemplate = ":bold"
 
+# Set this to true to use the desktop's monospace font for text labels instead
+# (Better Touchbar addition). It needs the tiny-dfr-font user service running in the session:
+# systemctl --user enable --now tiny-dfr-font.service tiny-dfr-font.path
+# A font installed only in a home folder cannot be used; FontTemplate applies then.
+SystemFont = false
+
 # Set this to false if you want the brightness of the touchbar
 # to be set to a static value instead of following the primary
 # screen's brightness

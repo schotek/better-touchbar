@@ -59,7 +59,7 @@ package() {
   cd "$pkgname"
 
   install -Dm755 target/release/tiny-dfr target/release/tiny-dfr-config \
-    bin/tiny-dfr-volume bin/better-touchbar-omarchy -t "$pkgdir/usr/bin/"
+    bin/tiny-dfr-volume bin/tiny-dfr-font bin/better-touchbar-omarchy -t "$pkgdir/usr/bin/"
 
   install -Dm644 share/tiny-dfr/* -t "$pkgdir/usr/share/tiny-dfr/"
   install -Dm644 share/polkit-1/actions/*.policy -t "$pkgdir/usr/share/polkit-1/actions/"

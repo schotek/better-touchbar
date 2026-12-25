@@ -63,6 +63,19 @@ After a tap on the memory graph and the battery, and with a finger on the volume
   { Graph = "memory", Stretch = 2, Color = "#ff9040" },
   ```
 
+- **Tap and hold.** `HoldAction` gives a button a second key, sent after it has been held for 0.4 s and
+  until the finger lifts. `Font` draws a button's `Text` in another font, such as an icon font. On
+  Omarchy with its default key bindings, this one opens the menu with a tap and dictates while held:
+
+  ```toml
+  { Text = "\ue900", Font = "omarchy", Action = ["LeftMeta", "Space"], HoldAction = "RightAlt" },
+  ```
+
+- **The desktop's font.** With `SystemFont = true` the labels use the desktop's monospace font and
+  follow its changes. A small helper in the session tells the daemon which one it is:
+  `systemctl --user enable --now tiny-dfr-font.service tiny-dfr-font.path`. The font has to be
+  installed for all users; with one from a home folder, `FontTemplate` stays in use.
+
 - **Settings in Omarchy.** A bar icon with the everyday settings and a layout editor for the
   buttons, for the [Omarchy](https://omarchy.org) shell. See [omarchy/README.md](omarchy/README.md).
 
@@ -126,7 +139,7 @@ and install the files where the package puts them:
 
 | From | To |
 |------|----|
-| `target/release/tiny-dfr`, `target/release/tiny-dfr-config`, `bin/tiny-dfr-volume` | `/usr/bin/` |
+| `target/release/tiny-dfr`, `target/release/tiny-dfr-config`, `bin/tiny-dfr-volume`, `bin/tiny-dfr-font` | `/usr/bin/` |
 | `share/tiny-dfr/*` (icons, default configuration) | `/usr/share/tiny-dfr/` |
 | `share/polkit-1/actions/*`, `share/polkit-1/rules.d/*` | `/usr/share/polkit-1/actions/`, `/usr/share/polkit-1/rules.d/` |
 | `etc/systemd/system/*` | `/usr/lib/systemd/system/` |
