@@ -13,6 +13,19 @@ var KIND_ICON = {
   battery: "\u{F0080}", time: "\u{F0150}", spacer: "\u{F1050}"
 }
 
+// Ready-made buttons for Omarchy, offered below the kinds. They send Omarchy's
+// default key bindings, and are ordinary buttons once added. The menu's logo is
+// a glyph of the font Omarchy installs.
+var PRESETS = ["menu", "dictation"]
+var PRESET_ICON = { menu: "\u{F035C}", dictation: "\u{F036C}" }
+
+function newPreset(name) {
+  switch (name) {
+  case "menu": return { Text: "\u{E900}", Font: "omarchy", Action: ["LeftMeta", "Space"] }
+  case "dictation": return { Icon: "mic", Action: "RightAlt" }
+  }
+}
+
 // The configuration key that makes a button of each kind.
 var KIND_KEY = { text: "Text", icon: "Icon", slider: "Slider", graph: "Graph", battery: "Battery", time: "Time" }
 
@@ -92,7 +105,7 @@ function same(a, b) {
 
 // A button's keys in the order a person writes them, for the file:
 // what it is first, then what it does, then how it looks.
-var KEY_ORDER = ["Text", "Icon", "Svg", "Theme", "Time", "Locale", "Battery", "Graph", "Slider", "Action", "Stretch", "Color", "IconWidth", "IconHeight"]
+var KEY_ORDER = ["Text", "Font", "Icon", "Svg", "Theme", "Time", "Locale", "Battery", "Graph", "Slider", "Action", "Stretch", "Color", "IconWidth", "IconHeight"]
 
 function ordered(button) {
   var out = {}

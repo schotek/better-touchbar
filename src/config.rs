@@ -1,6 +1,6 @@
 use crate::fonts::{FontConfig, Pattern};
 use crate::FunctionLayer;
-use anyhow::Error;
+use anyhow::{anyhow, Error};
 use cairo::FontFace;
 use freetype::Library as FtLibrary;
 use input_linux::Key;
@@ -32,18 +32,25 @@ pub struct Config {
 }
 
 pub(crate) fn load_font(name: &str) -> FontFace {
+    try_load_font(name).expect("Unable to find specified font. If you are using the default config, make sure you have at least one font installed")
+}
+
+pub(crate) fn try_load_font(name: &str) -> Result<FontFace, Error> {
+    // the pattern becomes a C string, which cannot hold a NUL
+    if name.contains('\0') {
+        return Err(anyhow!("invalid font name {name:?}"));
+    }
     let fontconfig = FontConfig::new();
     let mut pattern = Pattern::new(name);
     fontconfig.perform_substitutions(&mut pattern);
-    let pat_match = match fontconfig.match_pattern(&pattern) {
-        Ok(pat) => pat,
-        Err(_) => panic!("Unable to find specified font. If you are using the default config, make sure you have at least one font installed")
-    };
+    let pat_match = fontconfig
+        .match_pattern(&pattern)
+        .map_err(|_| anyhow!("no font matches {name:?}"))?;
     let file_name = pat_match.get_file_name();
     let file_idx = pat_match.get_font_index();
-    let ft_library = FtLibrary::init().unwrap();
-    let face = ft_library.new_face(file_name, file_idx).unwrap();
-    FontFace::create_from_ft(&face).unwrap()
+    let ft_library = FtLibrary::init()?;
+    let face = ft_library.new_face(file_name, file_idx)?;
+    Ok(FontFace::create_from_ft(&face)?)
 }
 
 fn load_config(width: u16) -> (Config, [FunctionLayer; 2]) {
@@ -76,6 +83,7 @@ fn load_config(width: u16) -> (Config, [FunctionLayer; 2]) {
                 ButtonConfig {
                     icon: None,
                     text: Some("esc".into()),
+                    font: None,
                     theme: None,
                     action: vec![Key::Esc],
                     stretch: None,

@@ -41,6 +41,8 @@
   "kind.battery": "Baterie",
   "kind.time": "Čas",
   "kind.spacer": "Mezera",
+  "preset.menu": "Nabídka Omarchy",
+  "preset.dictation": "Diktování (podržet)",
   "field.kind": "Typ",
   "field.label": "Popisek",
   "field.icon": "Ikona",

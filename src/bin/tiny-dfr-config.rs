@@ -47,8 +47,8 @@ const KEYS: [&str; 12] = [
     "PrimaryLayerKeys",
     "MediaLayerKeys",
 ];
-const BUTTON_KEYS: [&str; 14] = [
-    "Icon", "Svg", "Text", "Theme", "Time", "Battery", "Graph", "Slider", "Color", "Locale",
+const BUTTON_KEYS: [&str; 15] = [
+    "Icon", "Svg", "Text", "Font", "Theme", "Time", "Battery", "Graph", "Slider", "Color", "Locale",
     "Action", "Stretch", "IconWidth", "IconHeight",
 ];
 
@@ -128,6 +128,14 @@ fn check_button(b: &ButtonConfig, raw: &toml::Table, at: &str, icon_dirs: &[&str
     let kinds = [&b.icon, &b.text, &b.time, &b.battery, &b.graph, &b.slider];
     if kinds.iter().filter(|k| k.is_some()).count() > 1 {
         bail!("{at}: a button can be only one of Text, Icon, Time, Battery, Graph or Slider");
+    }
+    if let Some(font) = &b.font {
+        if b.text.is_none() {
+            bail!("{at}: Font goes with Text");
+        }
+        if font.contains('\0') {
+            bail!("{at}: invalid font {font:?}");
+        }
     }
     if b.stretch == Some(0) {
         bail!("{at}: Stretch must be 1 or more");
@@ -357,6 +365,15 @@ mod tests {
     }
 
     #[test]
+    fn omarchy_buttons_pass() {
+        let layer = r#"MediaLayerKeys = [
+            { Text = "\ue900", Font = "omarchy", Action = ["LeftMeta", "Space"] },
+            { Icon = "mic", Action = "RightAlt" },
+        ]"#;
+        check(&cfg(layer), &SHIPPED_ICONS).unwrap();
+    }
+
+    #[test]
     fn refuses_what_the_daemon_would_panic_on() {
         for bad in [
             "MediaLayerKeys = []",
@@ -365,6 +382,7 @@ mod tests {
             r#"MediaLayerKeys = [{ Graph = "disk" }]"#,
             r#"MediaLayerKeys = [{ Text = "x", Action = "NoSuchKey" }]"#,
             r#"MediaLayerKeys = [{ Text = "x", Stretch = 0 }]"#,
+            r#"MediaLayerKeys = [{ Icon = "mic", Font = "omarchy" }]"#,
             r#"ButtonColor = "red""#,
             "ActiveBrightness = 300",
         ] {

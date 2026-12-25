@@ -41,6 +41,8 @@
   "kind.battery": "Battery",
   "kind.time": "Time",
   "kind.spacer": "Spacer",
+  "preset.menu": "Omarchy menu",
+  "preset.dictation": "Dictation (hold)",
   "field.kind": "Type",
   "field.label": "Label",
   "field.icon": "Icon",

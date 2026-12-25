@@ -81,6 +81,8 @@ pub struct ButtonConfig {
     #[serde(alias = "Svg")]
     pub icon: Option<String>,
     pub text: Option<String>,
+    // fontconfig pattern for this button's Text, instead of FontTemplate
+    pub font: Option<String>,
     pub theme: Option<String>,
     pub time: Option<String>,
     pub battery: Option<String>,

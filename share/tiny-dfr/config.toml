@@ -115,6 +115,14 @@ PrimaryLayerKeys = [
     # Example for a button that sends a key combination:
     # { Text = "TTY1", Action = [ "LeftCtrl", "LeftAlt", "F1" ] },
 
+    # Font gives a Text button its own font (a fontconfig pattern), larger than a label,
+    # which suits a glyph of an icon font (Better Touchbar addition).
+    # Examples for Omarchy with its default key bindings:
+    # # the Omarchy menu:
+    # { Text = "\ue900", Font = "omarchy", Action = [ "LeftMeta", "Space" ] },
+    # # dictation, for as long as the button is held:
+    # { Icon = "mic", Action = "RightAlt" },
+
     # Example of Time:
     # { Time = "12hr",  Action = "Time"},
     # Example of Time with locale:

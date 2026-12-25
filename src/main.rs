@@ -63,6 +63,7 @@ const GRAPH_INTERVAL_MS: i32 = 2 * 1000;
 const GRAPH_HISTORY_LEN: usize = 60;
 const GRAPH_FONT_SIZE: f64 = 26.0;
 const DEFAULT_FONT_SIZE: f64 = 32.0;
+const OWN_FONT_SIZE: f64 = 40.0;
 // finger travel that sends one key press of a slider
 const SLIDER_STEP_PX: f64 = 12.0;
 const SLIDER_ICON_SIZE: f64 = 40.0;
@@ -383,6 +384,8 @@ struct Button {
     // from the button's Color key: background of a plain button,
     // accent of a graph or a slider
     color: Option<Rgb>,
+    // from the button's Font key: the font of its Text
+    font: Option<cairo::FontFace>,
 }
 
 fn try_load_svg(path: &str) -> Result<ButtonImage> {
@@ -416,7 +419,7 @@ fn try_load_image(
     icon_height: i32,
 ) -> Result<ButtonImage> {
     let name = name.as_ref();
-    let locations;
+    let mut locations: Vec<PathBuf>;
 
     // Load list of candidate locations
     if let Some(theme) = theme {
@@ -447,6 +450,10 @@ fn try_load_image(
             PathBuf::from(format!("/usr/share/tiny-dfr/{name}.png")),
         ];
     };
+    // so that a test does not need the checkout's newest icons installed
+    if cfg!(test) {
+        locations.push(PathBuf::from(format!("share/tiny-dfr/{name}.svg")));
+    }
 
     // Try to load each candidate
     let mut last_err = anyhow!("no suitable icon path was found"); // in case locations is empty
@@ -590,8 +597,15 @@ fn get_battery_state(battery: &str) -> (u32, BatteryState) {
 impl Button {
     fn with_config(mut cfg: ButtonConfig) -> Button {
         let color = cfg.color.take().and_then(|c| parse_color(&c));
+        // A font that cannot be loaded leaves the button in the common one.
+        let font = cfg.font.take().and_then(|f| {
+            config::try_load_font(&f)
+                .map_err(|e| eprintln!("Font {f:?}: {e:#}"))
+                .ok()
+        });
         let mut button = Button::from_config(cfg);
         button.color = color;
+        button.font = font;
         button
     }
     fn from_config(cfg: ButtonConfig) -> Button {
@@ -652,6 +666,7 @@ impl Button {
             active: false,
             changed: false,
             color: None,
+            font: None,
             image: ButtonImage::Slider(state),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -670,6 +685,7 @@ impl Button {
             active: false,
             changed: false,
             color: None,
+            font: None,
             image: ButtonImage::Graph(GraphState::new(kind)),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -681,6 +697,7 @@ impl Button {
             active: false,
             changed: false,
             color: None,
+            font: None,
             image: ButtonImage::Spacer,
             icon_width: 0.0,
             icon_height: 0.0,
@@ -692,6 +709,7 @@ impl Button {
             active: false,
             changed: false,
             color: None,
+            font: None,
             image: ButtonImage::Text(text),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -714,6 +732,7 @@ impl Button {
             active: false,
             changed: false,
             color: None,
+            font: None,
         }
     }
     fn load_battery_image(icon: &str, theme: Option<impl AsRef<str>>) -> Handle {
@@ -757,6 +776,7 @@ impl Button {
             active: false,
             changed: false,
             color: None,
+            font: None,
             image: ButtonImage::Battery(
                 battery,
                 battery_mode,
@@ -794,6 +814,7 @@ impl Button {
             active: false,
             changed: false,
             color: None,
+            font: None,
             image: ButtonImage::Time(format_items, locale),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -824,6 +845,24 @@ impl Button {
         tint: Option<Rgb>,
     ) {
         match &self.image {
+            // An icon font's glyph is drawn as an icon: larger, and centered by
+            // its own shape, which need not sit on the baseline.
+            ButtonImage::Text(text) if self.font.is_some() => {
+                c.save().unwrap();
+                c.set_font_face(self.font.as_ref().unwrap());
+                c.set_font_size(OWN_FONT_SIZE);
+                let extents = c.text_extents(text).unwrap();
+                c.move_to(
+                    button_left_edge
+                        + (button_width as f64 / 2.0 - extents.width() / 2.0 - extents.x_bearing())
+                            .round(),
+                    y_shift
+                        + (height as f64 / 2.0 - extents.height() / 2.0 - extents.y_bearing())
+                            .round(),
+                );
+                c.show_text(text).unwrap();
+                c.restore().unwrap();
+            }
             ButtonImage::Text(text) => {
                 let extents = c.text_extents(text).unwrap();
                 c.move_to(
@@ -1902,6 +1941,8 @@ mod tests {
                 { Slider = "brightness", Stretch = 3 },
                 { Icon = "backlight_low", Action = "IllumDown" },
                 { Icon = "play_pause", Action = "PlayPause", Color = "#803030" },
+                { Text = "\ue900", Font = "omarchy", Action = [ "LeftMeta", "Space" ] },
+                { Icon = "mic", Action = "RightAlt" },
                 { Text = "F1", Action = "F1" },
                 { Slider = "volume", Stretch = 3, Color = "#40a0ff" },
                 { Graph = "cpu", Stretch = 2 },

@@ -200,6 +200,10 @@ Panel {
     editLayerList(function(list, i) { list.splice(i + 1, 0, Model.newButton(kind)); return i + 1 })
   }
 
+  function addPreset(name) {
+    editLayerList(function(list, i) { list.splice(i + 1, 0, Model.newPreset(name)); return i + 1 })
+  }
+
   function moveCurrent(delta) {
     editLayerList(function(list, i) {
       var j = i + delta
@@ -723,6 +727,20 @@ Panel {
                   fontFamily: root.family
                   fontSize: Style.font.bodySmall
                   onClicked: root.addButton(modelData)
+                }
+              }
+              Repeater {
+                model: Model.PRESETS
+                Button {
+                  required property string modelData
+                  width: palette.width
+                  leftAlign: true
+                  text: strings.t("preset." + modelData)
+                  iconText: Model.PRESET_ICON[modelData]
+                  foreground: root.fg
+                  fontFamily: root.family
+                  fontSize: Style.font.bodySmall
+                  onClicked: root.addPreset(modelData)
                 }
               }
             }
