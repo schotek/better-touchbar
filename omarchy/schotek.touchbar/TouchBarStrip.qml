@@ -133,10 +133,10 @@ Rectangle {
           elide: Text.ElideRight
           textFormat: Text.PlainText
           color: root.textColor
-          readonly property bool ownFont: cell.kind === "text" && cell.modelData.Font !== undefined
-          font.family: ownFont ? String(cell.modelData.Font).split(":")[0] : root.fontFamily
-          font.pixelSize: ownFont ? Math.round(root.labelSize * 1.25) : root.labelSize
-          font.bold: !ownFont
+          readonly property string ownFont: cell.kind === "text" ? Model.fontFamily(cell.modelData) : ""
+          font.family: ownFont !== "" ? ownFont : root.fontFamily
+          font.pixelSize: ownFont !== "" ? Math.round(root.labelSize * 1.25) : root.labelSize
+          font.bold: ownFont === ""
           visible: text !== ""
           text: {
             var b = cell.modelData

@@ -3,9 +3,9 @@
 A plugin for the [Omarchy](https://omarchy.org) shell: a Touch Bar icon in the bar whose card
 changes the everyday settings at once and opens a layout editor for the buttons.
 
-<img src="../docs/omarchy-card.png" alt="The Touch Bar card: a picture of the Touch Bar, the default layer, switches for button backgrounds, brightness and pixel shift, the maximum brightness, colors from the theme, and buttons to edit the layout and restart" width="300">
+<img src="../docs/omarchy-card.png" alt="The Touch Bar card: a picture of the Touch Bar, the default layer, switches for button backgrounds, brightness and pixel shift, the maximum brightness, the system font, colors from the theme, and buttons to edit the layout and restart" width="300">
 
-![The layout editor: the Touch Bar with the brightness slider selected, a list of button types to add, and the selected button's type, source, width and color](../docs/omarchy-editor.png)
+![The layout editor: the Touch Bar with the Omarchy menu button selected, a list of buttons to add, and the selected button's type, label, key, key when held, width and color](../docs/omarchy-editor.png)
 
 ## Install
 
@@ -34,6 +34,8 @@ The plugin needs `tiny-dfr-config` and the polkit files, which the package insta
   A right click on the bar icon switches it without opening the card.
 - *Button backgrounds* (`ShowButtonOutlines`), *Follow screen brightness* (`AdaptiveBrightness`),
   *Pixel shift* (`EnablePixelShift`) and the maximum brightness (`ActiveBrightness`)
+- *System font* (`SystemFont`): the labels use the desktop's font and follow its changes. The switch
+  also turns the `tiny-dfr-font` user service on or off, which tells the daemon the font's name.
 - *Colors from the theme*: see below
 - *Edit layout…* opens the editor, *Restart* restarts `tiny-dfr.service`
 - at the bottom, the version and a link to this project on GitHub
@@ -44,9 +46,12 @@ The icon turns to the bar's urgent colour when `tiny-dfr` is not running, and th
 
 - *Media* / *F1–F12* chooses the layer to edit; the note on the right says which one shows without Fn
 - click a button on the drawing to select it, then change its type, label, icon, the key it sends
-  (one key, or a combination such as `LeftCtrl + LeftAlt + F1`), width and colour
+  (one key, or a combination such as `LeftCtrl + LeftAlt + F1`), the key it sends when held
+  (`HoldAction`), width and colour
 - *Add after selected* adds a key, an icon with an action, a slider, a graph, the battery, the time
-  or a spacer after the selected button
+  or a spacer after the selected button. The last three are ready-made for Omarchy: its menu,
+  dictation for as long as the button is held, and both on one button. They send Omarchy's default
+  key bindings; if you changed those, change the button's keys too.
 - *Double Fn switches layers* sets `DoublePressSwitchLayers`
 - nothing changes until *Save*; *Revert* drops the changes, *Back* keeps them for later
 

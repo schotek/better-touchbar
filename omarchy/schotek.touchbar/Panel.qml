@@ -794,6 +794,8 @@ Panel {
                 label: strings.t("field.label")
                 FieldInput {
                   text: root.current && root.current.Text !== undefined ? String(root.current.Text) : ""
+                  // A glyph of the button's own font is another one, or none, in the bar's.
+                  font.family: Model.fontFamily(root.current) || root.family
                   onCommitted: function(v) { root.setField("Text", v === "" ? " " : v) }
                 }
               }

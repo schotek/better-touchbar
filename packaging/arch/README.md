@@ -73,13 +73,15 @@ sudo pacman -R better-touchbar
 | `/usr/bin/tiny-dfr` | the daemon |
 | `/usr/bin/tiny-dfr-config` | reads and safely changes the configuration |
 | `/usr/bin/tiny-dfr-volume` | publishes the volume level for the slider (user service) |
+| `/usr/bin/tiny-dfr-font` | publishes the desktop's font for the labels (user service) |
 | `/usr/bin/better-touchbar-omarchy` | adds the plugin to a user's Omarchy shell |
 | `/usr/share/tiny-dfr/` | icons and the default `config.toml` |
 | `/usr/lib/systemd/system/tiny-dfr.service` | the daemon's service, started by udev |
 | `/usr/lib/systemd/system/systemd-backlight@…` | masks systemd's handling of the Touch Bar backlight |
 | `/usr/lib/systemd/user/tiny-dfr-volume.service` | the volume helper's service |
+| `/usr/lib/systemd/user/tiny-dfr-font.service`, `tiny-dfr-font.path` | the font helper's service, and the watch that runs it after a change |
 | `/usr/lib/udev/rules.d/99-touchbar-*.rules` | finds the Touch Bar and starts the daemon |
-| `/usr/lib/tmpfiles.d/tiny-dfr.conf` | creates `/run/tiny-dfr` for the volume level |
+| `/usr/lib/tmpfiles.d/tiny-dfr.conf` | creates `/run/tiny-dfr` for the volume level and the font |
 | `/usr/share/polkit-1/` | lets `wheel` run `tiny-dfr-config` without a password |
 | `/usr/share/better-touchbar/omarchy/` | the Omarchy plugin |
 

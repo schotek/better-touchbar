@@ -46,6 +46,11 @@ function stretchOf(button) {
   return isFinite(s) && s >= 1 ? Math.round(s) : 1
 }
 
+// The family of a button's own font, which is a fontconfig pattern.
+function fontFamily(button) {
+  return button && button.Font !== undefined ? String(button.Font).split(":")[0] : ""
+}
+
 function iconOf(button) {
   return button ? String(button.Icon !== undefined ? button.Icon : (button.Svg || "")) : ""
 }

@@ -2088,6 +2088,7 @@ mod tests {
     #[ignore]
     fn screenshots() {
         const KEYS: &str = r##"Keys = [
+            { Text = "\ue900", Font = "omarchy", Action = ["LeftMeta", "Space"], HoldAction = "RightAlt" },
             { Slider = "brightness", Stretch = 3 },
             { Icon = "backlight_low",   Action = "IllumDown" },
             { Icon = "backlight_high",  Action = "IllumUp" },
@@ -2099,6 +2100,7 @@ mod tests {
             { Graph = "cpu",            Stretch = 2 },
             { Graph = "memory",         Stretch = 2 },
             { Battery = "both", Action = "Battery", Stretch = 2 },
+            { Icon = "mic",             Action = "RightAlt" },
         ]"##;
         let fill = |graph: &mut GraphState| {
             graph.history.clear();
@@ -2135,7 +2137,7 @@ mod tests {
                 ButtonImage::Battery(_, _, _, show_power) => *show_power = true,
                 ButtonImage::Slider(slider) if slider.kind == SliderKind::Volume => {
                     slider.level = Some(0.65);
-                    // the volume slider spans about 1012-1301 in this layout
+                    // the volume slider spans about 1012-1300 in this layout
                     slider.touch_start(1200.0);
                     button.active = true;
                 }
