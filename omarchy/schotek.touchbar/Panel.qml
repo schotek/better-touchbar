@@ -860,6 +860,16 @@ Panel {
               }
 
               SettingRow {
+                visible: root.currentKind === "text" || root.currentKind === "icon"
+                label: strings.t("field.holdAction")
+                FieldInput {
+                  text: Model.actionText(root.current, "HoldAction")
+                  placeholderText: strings.t("field.holdNone")
+                  onCommitted: function(v) { root.setField("HoldAction", Model.parseAction(v)) }
+                }
+              }
+
+              SettingRow {
                 label: strings.t("field.width")
                 Row {
                   anchors.right: parent.right

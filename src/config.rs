@@ -86,6 +86,7 @@ fn load_config(width: u16) -> (Config, [FunctionLayer; 2]) {
                     font: None,
                     theme: None,
                     action: vec![Key::Esc],
+                    hold_action: vec![],
                     stretch: None,
                     time: None,
                     locale: None,

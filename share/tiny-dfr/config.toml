@@ -122,6 +122,10 @@ PrimaryLayerKeys = [
     # { Text = "\ue900", Font = "omarchy", Action = [ "LeftMeta", "Space" ] },
     # # dictation, for as long as the button is held:
     # { Icon = "mic", Action = "RightAlt" },
+    # HoldAction is sent when the button is held for 0.4 s, until the finger lifts;
+    # Action then waits for a short tap (Better Touchbar addition).
+    # # the menu with a tap, dictation while held:
+    # { Text = "\ue900", Font = "omarchy", Action = [ "LeftMeta", "Space" ], HoldAction = "RightAlt" },
 
     # Example of Time:
     # { Time = "12hr",  Action = "Time"},

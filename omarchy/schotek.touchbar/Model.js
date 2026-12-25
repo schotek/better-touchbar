@@ -16,13 +16,14 @@ var KIND_ICON = {
 // Ready-made buttons for Omarchy, offered below the kinds. They send Omarchy's
 // default key bindings, and are ordinary buttons once added. The menu's logo is
 // a glyph of the font Omarchy installs.
-var PRESETS = ["menu", "dictation"]
-var PRESET_ICON = { menu: "\u{F035C}", dictation: "\u{F036C}" }
+var PRESETS = ["menu", "dictation", "both"]
+var PRESET_ICON = { menu: "\u{F035C}", dictation: "\u{F036C}", both: "\u{F035C}" }
 
 function newPreset(name) {
   switch (name) {
   case "menu": return { Text: "\u{E900}", Font: "omarchy", Action: ["LeftMeta", "Space"] }
   case "dictation": return { Icon: "mic", Action: "RightAlt" }
+  case "both": return { Text: "\u{E900}", Font: "omarchy", Action: ["LeftMeta", "Space"], HoldAction: "RightAlt" }
   }
 }
 
@@ -49,10 +50,11 @@ function iconOf(button) {
   return button ? String(button.Icon !== undefined ? button.Icon : (button.Svg || "")) : ""
 }
 
-// Action is a key name or a list of them (a combination).
-function actionText(button) {
-  if (!button || button.Action === undefined) return ""
-  return Array.isArray(button.Action) ? button.Action.join(" + ") : String(button.Action)
+// Action and HoldAction are a key name or a list of them (a combination).
+function actionText(button, key) {
+  var action = button ? button[key || "Action"] : undefined
+  if (action === undefined) return ""
+  return Array.isArray(action) ? action.join(" + ") : String(action)
 }
 
 function parseAction(text) {
@@ -105,7 +107,7 @@ function same(a, b) {
 
 // A button's keys in the order a person writes them, for the file:
 // what it is first, then what it does, then how it looks.
-var KEY_ORDER = ["Text", "Font", "Icon", "Svg", "Theme", "Time", "Locale", "Battery", "Graph", "Slider", "Action", "Stretch", "Color", "IconWidth", "IconHeight"]
+var KEY_ORDER = ["Text", "Font", "Icon", "Svg", "Theme", "Time", "Locale", "Battery", "Graph", "Slider", "Action", "HoldAction", "Stretch", "Color", "IconWidth", "IconHeight"]
 
 function ordered(button) {
   var out = {}

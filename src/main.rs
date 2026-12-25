@@ -64,6 +64,8 @@ const GRAPH_HISTORY_LEN: usize = 60;
 const GRAPH_FONT_SIZE: f64 = 26.0;
 const DEFAULT_FONT_SIZE: f64 = 32.0;
 const OWN_FONT_SIZE: f64 = 40.0;
+// how long a touch lasts before it is a hold
+const HOLD_AFTER: Duration = Duration::from_millis(400);
 // finger travel that sends one key press of a slider
 const SLIDER_STEP_PX: f64 = 12.0;
 const SLIDER_ICON_SIZE: f64 = 40.0;
@@ -386,6 +388,18 @@ struct Button {
     color: Option<Rgb>,
     // from the button's Font key: the font of its Text
     font: Option<cairo::FontFace>,
+    // from the button's HoldAction key
+    hold: Option<Hold>,
+}
+
+/// What a button with a HoldAction is doing. Its Action waits for the finger
+/// to lift, because only then it is clear that the touch was not a hold.
+struct Hold {
+    action: Vec<Key>,
+    // a touch that is not a hold yet
+    pressed_at: Option<Instant>,
+    // the hold's keys are down
+    down: bool,
 }
 
 fn try_load_svg(path: &str) -> Result<ButtonImage> {
@@ -603,9 +617,19 @@ impl Button {
                 .map_err(|e| eprintln!("Font {f:?}: {e:#}"))
                 .ok()
         });
+        let hold_action = std::mem::take(&mut cfg.hold_action);
         let mut button = Button::from_config(cfg);
         button.color = color;
         button.font = font;
+        if !hold_action.is_empty()
+            && !matches!(button.image, ButtonImage::Slider(_) | ButtonImage::Spacer)
+        {
+            button.hold = Some(Hold {
+                action: hold_action,
+                pressed_at: None,
+                down: false,
+            });
+        }
         button
     }
     fn from_config(cfg: ButtonConfig) -> Button {
@@ -667,6 +691,7 @@ impl Button {
             changed: false,
             color: None,
             font: None,
+            hold: None,
             image: ButtonImage::Slider(state),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -686,6 +711,7 @@ impl Button {
             changed: false,
             color: None,
             font: None,
+            hold: None,
             image: ButtonImage::Graph(GraphState::new(kind)),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -698,6 +724,7 @@ impl Button {
             changed: false,
             color: None,
             font: None,
+            hold: None,
             image: ButtonImage::Spacer,
             icon_width: 0.0,
             icon_height: 0.0,
@@ -710,6 +737,7 @@ impl Button {
             changed: false,
             color: None,
             font: None,
+            hold: None,
             image: ButtonImage::Text(text),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -733,6 +761,7 @@ impl Button {
             changed: false,
             color: None,
             font: None,
+            hold: None,
         }
     }
     fn load_battery_image(icon: &str, theme: Option<impl AsRef<str>>) -> Handle {
@@ -777,6 +806,7 @@ impl Button {
             changed: false,
             color: None,
             font: None,
+            hold: None,
             image: ButtonImage::Battery(
                 battery,
                 battery_mode,
@@ -815,6 +845,7 @@ impl Button {
             changed: false,
             color: None,
             font: None,
+            hold: None,
             image: ButtonImage::Time(format_items, locale),
             icon_width: 0.0,
             icon_height: 0.0,
@@ -1097,6 +1128,83 @@ impl Button {
             toggle_keys(uinput, &self.action, active as i32);
         }
     }
+    /// A finger lands on the button
+    fn touch_down<F: AsRawFd>(&mut self, uinput: &mut UInputHandle<F>, now: Instant) {
+        match &mut self.hold {
+            // a second finger on it changes nothing
+            Some(_) if self.active => {}
+            Some(hold) => {
+                hold.pressed_at = Some(now);
+                self.active = true;
+                self.changed = true;
+            }
+            None => self.set_active(uinput, true),
+        }
+    }
+    /// The finger moved; `hit` tells whether it is still on the button
+    fn touch_move<F: AsRawFd>(&mut self, uinput: &mut UInputHandle<F>, hit: bool) {
+        match &mut self.hold {
+            // a hold lasts until the finger lifts, wherever it drifts meanwhile
+            Some(hold) if hold.down => {}
+            // sliding off before that calls the touch off
+            Some(hold) => {
+                if !hit && hold.pressed_at.take().is_some() {
+                    self.active = false;
+                    self.changed = true;
+                }
+            }
+            None => self.set_active(uinput, hit),
+        }
+    }
+    /// Starts the hold once the touch is long enough. Returns how long that
+    /// still takes, if the button is waiting for it.
+    fn update_hold<F: AsRawFd>(
+        &mut self,
+        uinput: &mut UInputHandle<F>,
+        now: Instant,
+    ) -> Option<Duration> {
+        let hold = self.hold.as_mut()?;
+        let left = HOLD_AFTER.saturating_sub(now.duration_since(hold.pressed_at?));
+        if !left.is_zero() {
+            return Some(left);
+        }
+        hold.pressed_at = None;
+        hold.down = true;
+        toggle_keys(uinput, &hold.action, 1);
+        self.changed = true;
+        None
+    }
+    /// The finger lifts. Returns true for a tap: a touch that ended on the
+    /// button and was not a hold. A `cancelled` touch is never one.
+    fn touch_up<F: AsRawFd>(&mut self, uinput: &mut UInputHandle<F>, cancelled: bool) -> bool {
+        let Some(hold) = &mut self.hold else {
+            let tap = self.active && !cancelled;
+            self.set_active(uinput, false);
+            return tap;
+        };
+        if hold.down {
+            hold.down = false;
+            toggle_keys(uinput, &hold.action, 0);
+        }
+        let tap = hold.pressed_at.take().is_some() && !cancelled;
+        if tap {
+            toggle_keys(uinput, &self.action, 1);
+            toggle_keys(uinput, &self.action, 0);
+        }
+        if self.active {
+            self.active = false;
+            self.changed = true;
+        }
+        tap
+    }
+    /// The keys this button holds down right now
+    fn keys_down(&self) -> &[Key] {
+        match &self.hold {
+            Some(hold) if hold.down => &hold.action,
+            None if self.active => &self.action,
+            _ => &[],
+        }
+    }
     /// `level` is the brightness used for the battery's charging and low states,
     /// `rgb` the background in every other case
     fn set_background_color(&self, c: &Context, level: f64, rgb: Rgb) {
@@ -1237,7 +1345,13 @@ impl FunctionLayer {
             if !matches!(button.image, ButtonImage::Spacer) {
                 let own = button.background_override();
                 let rgb = if button.active {
-                    own.map(lighten).unwrap_or(config.button_active_color)
+                    let active = own.map(lighten).unwrap_or(config.button_active_color);
+                    // a step further shows that the hold has started
+                    if button.hold.as_ref().is_some_and(|h| h.down) {
+                        lighten(active)
+                    } else {
+                        active
+                    }
                 } else if let Some(own) = own {
                     own
                 } else if config.show_button_outlines {
@@ -1538,7 +1652,16 @@ fn real_main(drm: &mut DrmBackend) {
         Local::now().minute()
     };
     loop {
+        // The new layers know nothing of a button being touched, so let go of its
+        // keys: they would stay pressed for good, and dictation would not end.
+        let held: Vec<Vec<Key>> = touches
+            .values()
+            .map(|&(layer, btn)| layers[layer].buttons[btn].1.keys_down().to_vec())
+            .collect();
         if cfg_mgr.update_config(&mut cfg, &mut layers, width) {
+            for keys in &held {
+                toggle_keys(&mut uinput, keys, 0);
+            }
             touches = HashMap::<u32, (usize, usize)>::new();
             active_layer = 0;
             needs_complete_redraw = true;
@@ -1551,6 +1674,13 @@ fn real_main(drm: &mut DrmBackend) {
             ((60 - now.second()) * 1000) as i32
         };
         let mut next_timeout_ms = min(ms_left, TIMEOUT_MS);
+
+        for &(layer, btn) in touches.values() {
+            let button = &mut layers[layer].buttons[btn].1;
+            if let Some(left) = button.update_hold(&mut uinput, Instant::now()) {
+                next_timeout_ms = min(next_timeout_ms, left.as_millis() as i32 + 1);
+            }
+        }
 
         if layers.iter().any(|l| l.displays_graph) {
             let elapsed = last_graph_sample.elapsed().as_millis() as i32;
@@ -1667,6 +1797,10 @@ fn real_main(drm: &mut DrmBackend) {
                         if cfg.double_press_switch_layers > 0 && key.key_state() == KeyState::Pressed {
                             if last.elapsed() < Duration::from_millis(cfg.double_press_switch_layers.into()) {
                                 layers.swap(0, 1);
+                                // a touch stays with its button
+                                for (layer, _) in touches.values_mut() {
+                                    *layer = 1 - *layer;
+                                }
                             }
                             last = Instant::now();
                         }
@@ -1681,7 +1815,12 @@ fn real_main(drm: &mut DrmBackend) {
                     }
                 }
                 Event::Touch(te) => {
-                    if Some(te.device()) != digitizer || backlight.current_bl() == 0 {
+                    if Some(te.device()) != digitizer {
+                        continue;
+                    }
+                    // A dark bar ignores a new touch, but must see the end of one that
+                    // began before it went dark: its keys are still pressed.
+                    if backlight.current_bl() == 0 && matches!(te, TouchEvent::Down(_)) {
                         continue;
                     }
                     match te {
@@ -1694,7 +1833,7 @@ fn real_main(drm: &mut DrmBackend) {
                                 if let ButtonImage::Slider(slider) = &mut button.image {
                                     slider.touch_start(x);
                                 }
-                                button.set_active(&mut uinput, true);
+                                button.touch_down(&mut uinput, Instant::now());
                             }
                         }
                         TouchEvent::Motion(mtn) => {
@@ -1721,13 +1860,12 @@ fn real_main(drm: &mut DrmBackend) {
                             let hit = layers[active_layer]
                                 .hit(width, height, x, y, Some(btn))
                                 .is_some();
-                            layers[layer].buttons[btn].1.set_active(&mut uinput, hit);
+                            layers[layer].buttons[btn].1.touch_move(&mut uinput, hit);
                         }
                         TouchEvent::Up(up) => {
-                            if !touches.contains_key(&up.seat_slot()) {
+                            let Some((layer, btn)) = touches.remove(&up.seat_slot()) else {
                                 continue;
-                            }
-                            let (layer, btn) = *touches.get(&up.seat_slot()).unwrap();
+                            };
                             let (left, button_width) = layers[layer].button_bounds(width, btn);
                             let button = &mut layers[layer].buttons[btn].1;
                             if let ButtonImage::Slider(slider) = &mut button.image {
@@ -1738,7 +1876,7 @@ fn real_main(drm: &mut DrmBackend) {
                                 button.changed = true;
                             }
                             // still on the button when the finger lifts: a tap
-                            if button.active {
+                            if button.touch_up(&mut uinput, false) {
                                 match &mut button.image {
                                     ButtonImage::Graph(graph) if graph.kind == GraphKind::Memory => {
                                         graph.show_absolute = !graph.show_absolute;
@@ -1751,7 +1889,17 @@ fn real_main(drm: &mut DrmBackend) {
                                     _ => {}
                                 }
                             }
-                            button.set_active(&mut uinput, false);
+                        }
+                        TouchEvent::Cancel(cancel) => {
+                            let Some((layer, btn)) = touches.remove(&cancel.seat_slot()) else {
+                                continue;
+                            };
+                            let button = &mut layers[layer].buttons[btn].1;
+                            if let ButtonImage::Slider(slider) = &mut button.image {
+                                slider.touch_end(0.0);
+                                button.changed = true;
+                            }
+                            button.touch_up(&mut uinput, true);
                         }
                         _ => {}
                     }
@@ -1810,6 +1958,65 @@ mod tests {
         s.touch_start(520.0);
         assert_eq!(s.touch_end(500.0), Some(true)); // right half: up
         assert_eq!(s.touch_end(500.0), None); // no touch, nothing to end
+    }
+
+    /// The key events `f` makes a button send, as (key, pressed)
+    fn sent(name: &str, f: impl Fn(&mut Button, &mut UInputHandle<File>)) -> Vec<(u16, i32)> {
+        let layer: Layer = toml::from_str(
+            r#"Keys = [{ Text = "x", Action = ["LeftMeta", "Space"], HoldAction = "RightAlt" }]"#,
+        )
+        .unwrap();
+        let mut layer = FunctionLayer::with_config(layer.keys);
+        let path = std::env::temp_dir().join(format!("tiny-dfr-{}-{name}", std::process::id()));
+        let mut uinput = UInputHandle::new(File::create(&path).unwrap());
+        f(&mut layer.buttons[0].1, &mut uinput);
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        let word = |e: &[u8], at: usize| u16::from_ne_bytes([e[at], e[at + 1]]);
+        // struct input_event ends with type, code (u16) and value (i32)
+        bytes
+            .chunks(std::mem::size_of::<input_event>())
+            .map(|e| &e[e.len() - 8..])
+            .filter(|e| word(e, 0) == EventKind::Key as u16)
+            .map(|e| (word(e, 2), i32::from_ne_bytes(e[4..8].try_into().unwrap())))
+            .collect()
+    }
+
+    #[test]
+    fn tap_and_hold() {
+        let (meta, space, alt) = (Key::LeftMeta as u16, Key::Space as u16, Key::RightAlt as u16);
+        let start = Instant::now();
+        let ms = |n| start + Duration::from_millis(n);
+        let tap = sent("tap", |b, u| {
+            b.touch_down(u, start);
+            assert!(b.update_hold(u, ms(100)).is_some());
+            assert!(b.touch_up(u, false));
+            assert!(!b.active);
+        });
+        assert_eq!(tap, [(meta, 1), (space, 1), (meta, 0), (space, 0)]);
+        let hold = sent("hold", |b, u| {
+            b.touch_down(u, start);
+            assert!(b.update_hold(u, ms(401)).is_none());
+            assert_eq!(b.keys_down(), [Key::RightAlt]);
+            b.update_hold(u, ms(900)); // pressed once only
+            b.touch_move(u, false); // drifting off does not end it
+            assert!(!b.touch_up(u, false));
+            assert!(b.keys_down().is_empty());
+        });
+        assert_eq!(hold, [(alt, 1), (alt, 0)]);
+        let off = sent("off", |b, u| {
+            b.touch_down(u, start);
+            b.touch_move(u, false);
+            b.touch_move(u, true);
+            assert!(b.update_hold(u, ms(500)).is_none());
+            assert!(!b.touch_up(u, false));
+        });
+        assert_eq!(off, []);
+        let cancelled = sent("cancelled", |b, u| {
+            b.touch_down(u, start);
+            assert!(!b.touch_up(u, true));
+        });
+        assert_eq!(cancelled, []);
     }
 
     #[test]

@@ -47,9 +47,9 @@ const KEYS: [&str; 12] = [
     "PrimaryLayerKeys",
     "MediaLayerKeys",
 ];
-const BUTTON_KEYS: [&str; 15] = [
+const BUTTON_KEYS: [&str; 16] = [
     "Icon", "Svg", "Text", "Font", "Theme", "Time", "Battery", "Graph", "Slider", "Color", "Locale",
-    "Action", "Stretch", "IconWidth", "IconHeight",
+    "Action", "HoldAction", "Stretch", "IconWidth", "IconHeight",
 ];
 
 fn main() {
@@ -136,6 +136,9 @@ fn check_button(b: &ButtonConfig, raw: &toml::Table, at: &str, icon_dirs: &[&str
         if font.contains('\0') {
             bail!("{at}: invalid font {font:?}");
         }
+    }
+    if !b.hold_action.is_empty() && (b.slider.is_some() || kinds.iter().all(|k| k.is_none())) {
+        bail!("{at}: a slider or a spacer cannot have a HoldAction");
     }
     if b.stretch == Some(0) {
         bail!("{at}: Stretch must be 1 or more");
@@ -369,6 +372,7 @@ mod tests {
         let layer = r#"MediaLayerKeys = [
             { Text = "\ue900", Font = "omarchy", Action = ["LeftMeta", "Space"] },
             { Icon = "mic", Action = "RightAlt" },
+            { Text = "\ue900", Font = "omarchy", Action = ["LeftMeta", "Space"], HoldAction = "RightAlt" },
         ]"#;
         check(&cfg(layer), &SHIPPED_ICONS).unwrap();
     }
@@ -383,6 +387,8 @@ mod tests {
             r#"MediaLayerKeys = [{ Text = "x", Action = "NoSuchKey" }]"#,
             r#"MediaLayerKeys = [{ Text = "x", Stretch = 0 }]"#,
             r#"MediaLayerKeys = [{ Icon = "mic", Font = "omarchy" }]"#,
+            r#"MediaLayerKeys = [{ Slider = "volume", HoldAction = "F1" }]"#,
+            r#"MediaLayerKeys = [{ HoldAction = "F1" }]"#,
             r#"ButtonColor = "red""#,
             "ActiveBrightness = 300",
         ] {

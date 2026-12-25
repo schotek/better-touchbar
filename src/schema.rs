@@ -92,6 +92,9 @@ pub struct ButtonConfig {
     pub locale: Option<String>,
     #[serde(deserialize_with = "array_or_single", default)]
     pub action: Vec<Key>,
+    // sent instead of Action when the button is held
+    #[serde(deserialize_with = "array_or_single", default)]
+    pub hold_action: Vec<Key>,
     pub stretch: Option<usize>,
     pub icon_width: Option<i32>,
     pub icon_height: Option<i32>,
